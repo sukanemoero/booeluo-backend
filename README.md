@@ -57,11 +57,10 @@ The Makefile separates `CONTAINER_ENGINE` (docker or podman) from `COMPOSE_PROVI
 
 ## Backend transport
 
-The standard stack keeps the existing HTTP API URL but places it behind an
-always-on, official Caddy container. HTTPS and mandatory mTLS are optional root
-`.env` settings, applied through the existing guarded `make sync` lifecycle.
-`make tls-status` and `make tls-export` inspect the active transport and export
-public trust information only. See [Operations](docs/operations.md#backend-http-tls-and-mtls).
+Caddy serves the API at `http://127.0.0.1:8080` by default. To connect from
+another device, [enable LAN HTTPS and export the public CA](docs/installation.md#https-on-a-lan).
+For mutual TLS, certificate rotation and troubleshooting, see
+[Operations](docs/operations.md#backend-http-tls-and-mtls).
 Go API admission limits are process-local; this does not add Valkey, a complete
 account system, a Caddy plugin or a second workflow engine.
 

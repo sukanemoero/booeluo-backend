@@ -67,18 +67,9 @@ services:
         bind:
           create_host_path: false
           selinux: z
-      # Optional HTTPS for the API (uncomment together with env below).
-      # - type: bind
-      #   source: /srv/booeluo/api-tls
-      #   target: /run/secrets/api-tls
-      #   read_only: true
-      #   bind:
-      #     create_host_path: false
-      #     selinux: z
     environment:
       BOOELUO_POSTGRES_CNPG_SECRET_DIR: /run/secrets/postgres-app
       BOOELUO_POSTGRES_PASSWORD_FILE: /run/secrets/postgres-app/password
-      # BOOELUO_API_TLS_DIR: /run/secrets/api-tls
   coordinator: &runtime-postgres
     volumes:
       - type: bind
@@ -124,8 +115,6 @@ services:
   #   environment:
   #     OPENROUTER_API_KEY:
 
-  # Replacing a list instead of merging it (Compose v2.24.4+), e.g. publish
-  # the API on another loopback port only:
-  # api:
-  #   ports: !override
-  #     - "127.0.0.1:18080:8080"
+  # Caddy owns the API host port. Set BOOELUO_API_HOST_PORT and
+  # BOOELUO_INGRESS_* in the repository-root .env, not api.ports or api.tls.
+  # See docs/installation.md#https-on-a-lan.

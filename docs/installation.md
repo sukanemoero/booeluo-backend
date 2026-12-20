@@ -10,12 +10,9 @@ Install and configure booeluo with Docker or Podman. This `dev` guide covers the
 
 Caddy, PostgreSQL, NATS JetStream and Moebooru are provided by the container stack. A separate database installation, Go and frontend build tools are not required for this guide. Python is required only for the native Podman Compose adapter (and developer tests).
 
-The default API URL remains `http://127.0.0.1:8080`. A standard Caddy container now
-owns that port; the Go API is private. TLS is optional and needs no application
-rebuild variant. For TLS/mTLS settings and the existing sync procedure, see
-[Backend HTTP, TLS and mTLS](operations.md#backend-http-tls-and-mtls). Preserve all
-existing library volumes; Caddy PKI volumes must be backed up too. Do not combine
-the default ingress with old native API TLS overrides or a published Go API port.
+By default, Caddy serves the API at `http://127.0.0.1:8080` on this host only.
+To connect from another device, follow [HTTPS on a LAN](#https-on-a-lan).
+Caddy manages the certificates and forwards requests to the private Go API.
 
 ## 2. Download
 
@@ -111,7 +108,7 @@ vi .env
 # CONTAINER_ENGINE and COMPOSE_PROVIDER already set above.
 BOOELUO_CONFIG_FILE=./config/booeluo.local.yaml
 
-# Published ports (loopback only)
+# Published ports (loopback by default; only HTTPS ingress can bind a LAN IP)
 BOOELUO_API_HOST_PORT=8080
 BOOELUO_POSTGRES_HOST_PORT=5432
 BOOELUO_NATS_HOST_PORT=4222
@@ -165,7 +162,7 @@ vi "$SECRETS_DIR/postgres_migrator_password"
 vi "$SECRETS_DIR/postgres_app_password"
 ```
 
-The external server must support pgvector. The administrator, migration and runtime roles have separate passwords; the containers mount their own role's password at `/run/secrets/postgres_password`. Complete [database provisioning](operations.md#processing-database-roles) before starting the application. If using `make processing-db-provision`, set its connection and administrator variables explicitly as documented there; it does not read the application YAML. For a private CA, see [TLS](#tls-optional).
+The external server must support pgvector. The administrator, migration and runtime roles have separate passwords; the containers mount their own role's password at `/run/secrets/postgres_password`. Complete [database provisioning](operations.md#processing-database-roles) before starting the application. If using `make processing-db-provision`, set its connection and administrator variables explicitly as documented there; it does not read the application YAML. For a private CA, see [TLS for external PostgreSQL and NATS](#tls-for-external-postgresql-and-nats).
 
 ### NATS JetStream
 
@@ -251,35 +248,59 @@ Adjust existing keys without duplicating YAML sections. When increasing limits, 
 
 ### TLS (optional)
 
-Skip custom TLS configuration for the default private, single-host API deployment. For AI provider certificates, see [Provider TLS](#provider-tls).
+#### HTTPS on a LAN
 
-To use your own API certificate, add the host directory to `.env`:
+Skip this step for local HTTP. For HTTPS, run `ip -br -4 addr` on the machine
+running booeluo. If its LAN interface shows `192.168.0.10/24`, use `192.168.0.10`
+without the suffix. Replace both example addresses in the repository-root `.env`
+with **your server's IP**:
 
 ```dotenv
-BOOELUO_TLS_DIR=/path/to/tls
+BOOELUO_INGRESS_TLS=true
+BOOELUO_INGRESS_SERVER_NAME=192.168.0.10
+BOOELUO_INGRESS_BIND_ADDRESS=192.168.0.10
+BOOELUO_API_HOST_PORT=8080
 ```
+
+`BOOELUO_INGRESS_SERVER_NAME` is the IP or DNS name clients verify.
+`BOOELUO_INGRESS_BIND_ADDRESS` is the host IP where Caddy listens.
+For local HTTPS only, use `127.0.0.1` for both. Leave
+`BOOELUO_INGRESS_CLIENT_CA_FILE` unset for ordinary HTTPS. Caddy manages the
+certificates; standard Compose rejects `api.tls` settings.
+
+- **New installation:** continue with [Installation](#4-installation), then return here to export the CA.
+- **Existing installation, settings only:** run `make ingress-check` and `make restart CHECK=1`. If both pass, run `make restart` during a maintenance window. This restarts the whole stack. For an upgrade, [use sync instead](operations.md#apply-ingress-settings).
+
+#### Export the CA and test HTTPS
+
+On the server, confirm that the active transport is `tls` and export the public CA:
 
 ```bash
-vi deploy/compose.override.yaml
+make tls-status
+make -s --no-print-directory tls-export \
+  | jq -er '.server_ca_pem' \
+  | openssl x509 -out booeluo-ca.crt
 ```
 
-```yaml
-services:
-  api:
-    volumes:
-      - "${BOOELUO_TLS_DIR}:/run/tls:ro"
+Copy `booeluo-ca.crt` (Caddy's public root CA) to the client. Compare the
+SHA-256 fingerprint with `make tls-status` on the server before trusting it.
+From the client, use the same IP and port as above:
+
+```bash
+openssl x509 -in booeluo-ca.crt -noout -fingerprint -sha256
+curl --fail --cacert booeluo-ca.crt https://192.168.0.10:8080/health/live
+curl --fail --cacert booeluo-ca.crt https://192.168.0.10:8080/health/ready
 ```
 
-Then merge the corresponding settings into `deploy/config/booeluo.local.yaml`:
+Both checks should return HTTP 200. For a browser, import the verified CA into
+the client's trusted roots. For DNS names, mutual TLS (mTLS) or connection
+problems, see [Backend HTTP, TLS and mTLS](operations.md#backend-http-tls-and-mtls).
 
-```yaml
-api:
-  tls:
-    cert_file: /run/tls/api.crt
-    key_file: /run/tls/api.key
-```
+#### TLS for external PostgreSQL and NATS
 
-For an external PostgreSQL or NATS server using a private CA, configure the relevant connection:
+These settings protect connections **from** the application to external services.
+Merge the relevant settings into `deploy/config/booeluo.local.yaml`.
+For AI endpoints, see [Provider TLS](#provider-tls).
 
 ```yaml
 postgres:
@@ -552,7 +573,7 @@ make verify
 
 For a configured Managed Registry, confirm a nonzero active configuration revision, expected profiles, strategies and bindings, expected budget accounts (where configured), and current role observations. Revision 0 with empty definitions means no release has been published, not an upstream connectivity error. An intentionally empty Registry may remain at revision 0. `runtime_verified: false` in a status summary is not itself proof that a provider request failed.
 
-Check the actual API capability report with the client token (adjust the host port or trusted HTTPS endpoint as required):
+Check the actual API capability report with the client token. For [LAN HTTPS](#https-on-a-lan), replace `BASE_URL` with your HTTPS URL and add `--cacert booeluo-ca.crt` to `curl`:
 
 ~~~bash
 BASE_URL=http://127.0.0.1:8080
@@ -845,7 +866,10 @@ For Managed Mode the provider file is a one-time source, not a sync mechanism. T
 
 ## 6. Verify installation
 
-Set the API address to the configured host port. For HTTPS, use a trusted certificate or `curl --cacert`; do not disable verification.
+The example uses the default local HTTP endpoint. For [LAN HTTPS](#https-on-a-lan),
+[export and verify the CA](#export-the-ca-and-test-https), set `BASE_URL` to your
+HTTPS URL (e.g. `https://192.168.0.10:8080`) and add `--cacert booeluo-ca.crt` to
+both `curl` commands unless the CA is already trusted.
 
 ```bash
 BASE_URL=http://127.0.0.1:8080
@@ -906,7 +930,7 @@ YAML; nonzero import policies are rejected on redeploy/sync/restart.
 
 ### Upgrades and backups
 
-Before upgrading, back up the databases, original images, local configuration and secrets. Provider configuration and provider key files need a separate protected backup. See [Backup and restore](operations.md#backup-and-restore). Do not use `down -v`, volume removal or secret regeneration to troubleshoot a failed start.
+Before upgrading, back up the databases, original images, local configuration, secrets and Caddy volumes (`caddy-data` and `caddy-config`). Provider configuration and provider key files need a separate protected backup. See [Backup and restore](operations.md#backup-and-restore). Do not use `down -v`, volume removal or secret regeneration to troubleshoot a failed start.
 
 For the current dev revision, verify migrations 0028 through 0036 and the JetStream consumer on a disposable populated copy before upgrading any real library. See [Image deduplication, relationships, and job recovery](image-dedup-job-recovery.md) for migrations 0033–0036. Stop/drain older Processing roles before migrating; mixed-version workers are unsupported, especially across the exact-upload identity and receipt lifecycle changes. Settle/drain incompatible in-flight jobs before changing their served profile definitions. Keep old local settings and secrets, merge relevant new settings (the provider YAML is not a Managed Registry update), then use `make sync SYNC_CONFIRM=1` for a compatible recorded local installation or the full granular rebuild sequence for custom topologies, followed by `make verify`. The new migrate binary must provision the profiles/spaces and JetStream consumers before API/worker admission. `make ai-up` is for Legacy provider/key or Managed deployment-policy changes on an already compatible running stack, not a replacement for a cross-version upgrade. Refresh v5 uses existing v3 vision evidence and derivatives; it does not rerun Vision or upgrade historical v1/v2 snapshots. Use a supported new analysis/recovery path after verifying its prerequisites, not blind duplicate uploads. See [Testing](testing.md) for the separate live acceptance gates.
 

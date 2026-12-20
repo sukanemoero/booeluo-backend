@@ -41,7 +41,7 @@ make up
 
 For a standard recorded library, `make up` starts core, Booru, ingestion and metadata before optional AI. If enabling Managed AI for the first time after a storage-only installation, use the [first-enable procedure](installation.md#existing-installation-first-enable-or-ai-configuration-changes) first. Advanced topologies can use the individual service targets.
 
-The default API address is http://127.0.0.1:8080, or HTTPS if API TLS is configured. An optional browser session may require signing in again after an API restart. Do not repeat bootstrap or database provisioning just to restart.
+The default API address is `http://127.0.0.1:8080`. For [HTTPS](#backend-http-tls-and-mtls), use the endpoint reported by `make tls-status`. An optional browser session may require signing in again after an API restart. Do not repeat bootstrap or database provisioning just to restart.
 
 ### Stop without losing images
 
@@ -55,7 +55,7 @@ For a standard recorded library, `make down` stops and removes project container
 
 See [Processing execution observation](processing-observability.md) for per-attempt phases, provider HTTP diagnostics, failure history and partial outcomes.
 
-Back up local settings before editing them with `vi`. For Legacy provider-file/key changes or Managed deployment-policy changes, run `make ai-up` (includes validation). Managed Registry changes use its admin API/UI ([AI services](#ai-services)). For published ports, run `make compose-up`. For settings read from mounted YAML or TLS files, recreate the affected roles; simply editing a file does not reload it.
+Back up local settings before editing them with `vi`. For Legacy provider-file/key changes or Managed deployment-policy changes, run `make ai-up` (includes validation). Managed Registry changes use its admin API/UI ([AI services](#ai-services)). For the API host port or TLS, [recreate the ingress](#apply-ingress-settings). For settings read from mounted YAML or TLS files, recreate the affected roles; simply editing a file does not reload it.
 
 For an API-only change, use the same Compose overlays as the running stack:
 
@@ -107,7 +107,8 @@ Use the same engine, Compose project, state and secrets for every command. The s
 | `nats` | NATS 2.15.3 with JetStream (profiles `bundled`, `bundled-nats`), volume `nats-data`, host port `127.0.0.1:${BOOELUO_NATS_HOST_PORT:-4222}`; monitoring is not published |
 | `db-provision` | one-shot, profile `provision` only (never started by `up`): explicit privileged provisioning of the Processing database roles; run by `make processing-db-provision` / `make processing-db-check` and by `make bootstrap` on a new `postgres` volume |
 | `migrate` | one-shot, as the migration role `booeluo_migrator`: migrations, profile seeding, fixture registration, JetStream provisioning; with the AI overlay also the AI state of the provider file (profiles, vector space, budget accounts) |
-| `api` | HTTP API, published on `127.0.0.1:${BOOELUO_API_HOST_PORT:-8080}` |
+| `ingress` | Caddy, the single HTTP or HTTPS endpoint (default `127.0.0.1:8080`); waits for a healthy `api` |
+| `api` | Private HTTP upstream at `api:8080` on the Compose network; no published host port |
 | `coordinator` | scheduling role |
 | `outbox` | outbox publisher |
 | `worker-embedding` | embedding worker |
@@ -123,7 +124,7 @@ The optional overlay [deploy/compose.ai.yaml](../deploy/compose.ai.yaml) adds th
 - The Processing, Booru and storage startup targets bound readiness waits to 300 seconds by default (`DEPLOY_WAIT_TIMEOUT=600 make compose-up` changes the bound, not image build time). A failed wait is a startup failure, not a successful deployment.
 - `make ingestion-check` and `make metadata-check` additionally require optional dependencies to be healthy. A running worker may report degraded scanner signatures or Booru connectivity; the feature check fails while the ordinary process readiness remains healthy. These checks do not upload anything or bypass the security gate.
 - `make core-up` restores the core without AI; bootstrap, database provisioning and storage startup use the base Compose model and do not require provider files.
-- Host ports are bound to `127.0.0.1` only. Do not publish PostgreSQL, NATS or the API on other interfaces without TLS and a reason.
+- PostgreSQL and NATS host ports stay on loopback. Only [Caddy with TLS](#backend-http-tls-and-mtls) may bind a specific private IPv4 address.
 - `BOOELUO_FIXTURE_DIR` (default `testdata/fixtures`, a small generated synthetic image) is mounted read-only at `/var/lib/booeluo/fixtures` into `migrate`, which registers `BOOELUO_FIXTURE_REF` (default `images/gradient-4x4.ppm`), and into `worker-embedding`.
 - The named volume `staging` is mounted at `/var/lib/booeluo/staging`, read-write in `api` and read-only in `worker-embedding` and `worker-ingestion`. Uploads are enabled in [deploy/config/booeluo.compose.yaml](../deploy/config/booeluo.compose.yaml).
 - Role containers run as one replica each with a read-only root file system, no capabilities, `no-new-privileges`, as a non-root user (UID/GID 65532), with memory and PID limits and `restart: unless-stopped`. The bundled PostgreSQL and NATS containers also run with `no-new-privileges`, a PID limit and all capabilities dropped; PostgreSQL keeps only `CHOWN`, `DAC_OVERRIDE`, `SETUID` and `SETGID`, which its entrypoint needs to prepare the data directory before it drops to the `postgres` user (the server itself then has no effective capabilities), and NATS keeps none. Every stop grace period exceeds the configured `shutdown.timeout` (30s): 40s for the four roles, `migrate` and NATS, 60s for PostgreSQL. Configuration is mounted at `/etc/booeluo/config.yaml` (`BOOELUO_CONFIG_FILE` selects another host file) and passwords and tokens as Compose secrets under `/run/secrets/`.
@@ -183,7 +184,7 @@ Exit status: 0 ok, 2 invalid input, 3 refused (the plan then says `apply would b
 - `POSTGRES_INSTANCES=0` but a Processing role's effective host is still a bundled service name (`postgres`, `postgres-booru`) or not configured; `NATS_INSTANCES=0` but a NATS URL still names `nats` or is missing;
 - `POSTGRES_INSTANCES>=1` but the Processing baseline host is not the local `postgres` (use 0 for an external Processing database), or `NATS_INSTANCES=1` but the NATS URL points elsewhere; a module host override that differs only gets a warning (it must be an alias of the same logical database);
 - a Processing role would connect to `postgres-booru`, or the Booru host (`BOOELUO_BOORU_POSTGRES_HOST` / `booru.postgres.host`) contradicts the count (an external Booru host with `POSTGRES_INSTANCES=2` would leave the local Booru server unused; `postgres-booru` without `POSTGRES_INSTANCES=2`);
-- two selected servers (or the api) would publish the same host port, or a port is not on 127.0.0.1.
+- two services would publish the same host address and port, or a binding is outside loopback (except for TLS ingress on a specific private IPv4 address).
 
 A deliberate topology change needs `BOOTSTRAP_TRANSITION=1` after you have made your own transition and backup plan. It only records the new topology and starts newly selected servers: no data is migrated, no volume is deleted, and servers that are no longer selected are not stopped (stop them with `make compose-down` **before** the change, while the old profiles are still recorded). Bootstrap never contacts external services, and an unreachable external server is never a reason to start a local replacement; `depends_on` with `required: false` does not start a service of a disabled profile.
 
@@ -480,58 +481,94 @@ Compose always tags them explicitly as `localhost/booeluo/processing-<role>:${BO
 
 ## Backend HTTP, TLS and mTLS
 
-Caddy is always present in standard backend Compose. Unchanged installations
-continue to use `http://127.0.0.1:8080`; Caddy now owns that published port and
-forwards to the private Go API. HTTP is intended for the existing trusted local
-boundary, not public transport for bearer tokens. No extra Caddy build, plugin,
-Valkey service or identity service is required.
+Caddy serves `http://127.0.0.1:8080` by default. Enabling TLS replaces HTTP on
+that port with HTTPS. Caddy terminates TLS and forwards requests over HTTP to
+`api:8080` on the private Compose network. There is no separate redirect port.
 
-To enable HTTPS, edit the repository-root `.env` (use a hostname that the frontend
-can resolve to the backend):
+### Choose the address
 
-```dotenv
-BOOELUO_INGRESS_TLS=true
-BOOELUO_INGRESS_SERVER_NAME=backend.home.arpa
-```
+For a working IP example, see [HTTPS on a LAN](installation.md#https-on-a-lan).
+In the repository-root `.env`, set `BOOELUO_INGRESS_TLS=true` and choose:
 
-For mandatory mTLS also set the **host path** of an existing public client CA
-bundle. Relative paths are based on `deploy/`, not the repository root:
+| Clients connect to | `BOOELUO_INGRESS_SERVER_NAME` | `BOOELUO_INGRESS_BIND_ADDRESS` |
+|---|---|---|
+| This host only | `127.0.0.1` | `127.0.0.1` (default) |
+| LAN IP | `192.168.0.10` | `192.168.0.10` |
+| LAN DNS name | `backend.home.arpa` | `192.168.0.10` |
+
+For LAN access, use the host's private IPv4 address. For the DNS example, configure
+the client's DNS or hosts file to resolve `backend.home.arpa` to that address.
+Use the name in the URL, e.g. `https://backend.home.arpa:8080`. For an IP
+certificate, clients can connect directly by IP even if they omit SNI.
+The [binding rules](configuration.md#backend-ingress-settings) reject `0.0.0.0`.
+Binding an address does not restrict client source addresses; allow only the
+intended clients through the firewall on `BOOELUO_API_HOST_PORT` (TCP, default `8080`).
+
+### Require client certificates (optional)
+
+Ordinary HTTPS lets clients verify Caddy. To also require Caddy to verify
+each client (mTLS), set the **path to the public client CA bundle** in `.env`.
+Relative paths start at `deploy/`:
 
 ```dotenv
 BOOELUO_INGRESS_CLIENT_CA_FILE=./secrets/tls/client-ca.pem
 ```
 
-Provision the frontend's client certificate/key with the owner of that CA before
-cutover. This command does not issue a client identity, export a private key,
-change the frontend, or replace the API bearer token. The backend requires a
-valid client-auth certificate; a normal HTTPS client cannot bypass it.
+Arrange a client certificate and matching private key for each client before
+enabling mTLS. `make tls-export` supplies the server trust anchor, not a client
+identity. Protected API routes still require their usual authentication.
 
-After a verified backup and the existing drain/review procedure, use the same
-whole-library lifecycle:
+### Apply ingress settings
+
+For a new deployment, set the values before [installation](installation.md#4-installation).
+For a configuration-only change on an existing compatible library, run:
+
+```bash
+make ingress-check
+make restart CHECK=1
+# After reviewing the checks, during a maintenance window:
+make restart
+```
+
+The full restart recreates the stack and interrupts service. `make restart SERVICE=ingress`
+only restarts the existing container; it cannot change its environment or port mapping.
+
+If also synchronizing images or upgrading the library, use the guarded sync
+procedure **instead**. Review the plan, verify a backup, review migrations and
+drain incompatible work before applying:
 
 ```bash
 make sync CHECK=1
 make sync SYNC_CONFIRM=1
-make tls-status
-make tls-export > backend-connection.json
 ```
 
-`sync` validates the effective Compose model, CA input and running ingress
-transition before pulling/building/stopping services. It retains its existing
-whole-library downtime, migration and restart semantics: **this is not a new
-lightweight or zero-downtime sync path**. `make up`/`make redeploy` use the same
-settings. CHECK never issues certificates or changes containers. Initial HTTPS
-startup creates Caddy's CA only inside its persistent storage. Invalid settings
-must be fixed, not bypassed with `insecure_skip_verify` or an extra API port.
+Sync pulls and builds before stopping the whole stack, then runs normal startup
+including migrations. Neither check-only command changes containers or issues
+certificates. Caddy creates its internal CA in persistent storage on first HTTPS startup.
 
-`tls-status` reports the active mode/endpoint, configuration readiness and public
-root CA metadata; it is not a successful external TLS/mTLS or PQC probe.
-`tls-export` emits JSON containing the endpoint, mode and public server CA plus
-fingerprint (no API token, private CA key, server key or client key). Verify the
-fingerprint through a trusted channel and apply the URL/CA in the frontend's
-existing connection settings. Automatic bundle import and frontend mTLS/outbound
-proxy changes are separate work, not supplied by this backend command. A wildcard
-bind is not a usable client hostname; set an actual server name before exporting.
+### Verify HTTPS and export the CA
+
+Run `make tls-status` on the server. Check for `tls` or `mtls` and the expected
+HTTPS endpoint. This checks Caddy's configuration, not a client handshake.
+[Export `booeluo-ca.crt`](installation.md#export-the-ca-and-test-https) on the
+server and run the health checks from the intended client. For mTLS, also pass
+`--cert client.crt --key client.key` to each `curl` command.
+
+For a frontend that needs the endpoint and CA in JSON, run:
+
+```bash
+make -s --no-print-directory tls-export > backend-connection.json
+```
+
+The JSON includes `endpoint`, `transport`, `server_ca_pem` and `server_ca_sha256`.
+It contains no API tokens or private keys. Verify the fingerprint through a trusted
+channel and configure the frontend with the endpoint and CA.
+
+- **Connection refused or timed out:** check the host's current IP, published port and firewall. A loopback binding is unreachable from another device.
+- **Unknown issuer:** supply the verified public CA with `--cacert` or install it in the client's trust store.
+- **Name mismatch:** use the exact IP or DNS name in `BOOELUO_INGRESS_SERVER_NAME`. Do not disable certificate verification.
+
+### Preserve trust and change transport
 
 Caddy renews its managed server certificates; preserve `caddy-data` and
 `caddy-config` through rebuilds. Do not run `down -v` or regenerate a lost CA.
@@ -545,11 +582,15 @@ The frontend must never automatically trust a replacement root.
 Replacing the client CA bundle requires sync/recreation. Planned trust rotation
 uses old+new public CAs during a controlled overlap, client updates, then removal
 of old trust. Per-client revocation/enrollment automation is not implemented.
-To deliberately weaken mTLS to TLS, or TLS to HTTP, set the desired `.env` values
-and pass `TLS_DOWNGRADE_CONFIRM=1` **only on that invocation**, including CHECK and
-apply. A running ingress is checked before downtime; a stopped ingress is checked
+
+To return from mTLS to TLS, unset `BOOELUO_INGRESS_CLIENT_CA_FILE`. For HTTP,
+also set `BOOELUO_INGRESS_TLS=false` and restore `BOOELUO_INGRESS_BIND_ADDRESS=127.0.0.1`.
+For either downgrade, pass `TLS_DOWNGRADE_CONFIRM=1` on **both** sync commands
+(check and apply). A running ingress is checked before downtime; a stopped ingress is checked
 again against its persistent policy at startup. No automatic downgrade occurs on
 startup failure. Do not persist the acknowledgement in `.env`.
+
+### API rate limiting
 
 API rate limiting is independent of TLS. The default is 600 RPM with a burst of
 60, separately per principal/class. `429` includes `Retry-After`; it does not
@@ -977,7 +1018,7 @@ How to move a running P0 installation (the stack built from the P0 sources, imag
 
 - Every role runs as a single replica. Multiple coordinators or outbox publishers are safe by design and tested, but multi-host operation and high availability are not claimed. Scaling the api would additionally need shared staging storage.
 - Each `/metrics` scrape runs exact `GROUP BY` counts over `jobs`, `job_steps` and `outbox`. It is admin-only and bounded by `api.request_timeout`, but scrape it at a modest interval.
-- `/health/ready` is unauthenticated. Its checks (including a PostgreSQL query) run at most once per second per role: the report is cached for one second, so frequent probes reuse it instead of hitting the database. The port is published on loopback only.
+- `/health/ready` is unauthenticated. Its checks (including a PostgreSQL query) run at most once per second per role: the report is cached for one second, so frequent probes reuse it instead of hitting the database. It is reachable wherever the ingress is reachable; mTLS still requires a client certificate.
 - The system health view is only as current as the heartbeats: a role's state is up to `health.heartbeat_interval` old, and an instance that cannot reach PostgreSQL can only be seen as stale, not with its failing checks (those are in its log and on its `/health/ready`).
 - An admin listing filtered by `state` across all principals has no matching index and scans `jobs` by creation time.
 - Authentication attempts are not rate limited.

@@ -69,12 +69,12 @@ The coordinator decides, workers execute, and the outbox publishes. Workers neve
 ## Backend ingress and admission
 
 The standard backend Compose topology always includes `ingress`, an official,
-digest-pinned Caddy image. It owns the existing loopback API host port (8080 by
-default); `api` is a private HTTP upstream without a published port. The initial
-transport is HTTP. The same service can terminate TLS or enforce mTLS using root
-`.env` settings, without changing the Go worker topology or requiring a custom
-Caddy build. PostgreSQL/NATS operator ports and the optional native Booru
-operator interface retain their existing loopback restrictions; "one endpoint"
+digest-pinned Caddy image. It serves `http://127.0.0.1:8080` by default and
+forwards requests to `api:8080` over private HTTP. Only Caddy publishes the API
+port. [Ingress settings](configuration.md#backend-ingress-settings) in the root
+`.env` enable HTTPS or mTLS on loopback or a specific private IPv4 address.
+PostgreSQL/NATS operator ports and the optional native Booru operator interface
+retain their existing loopback restrictions; "one endpoint"
 means one frontend-facing backend API origin, not a general-purpose TCP proxy.
 
 TLS terminates at Caddy, not at PostgreSQL, NATS or the AI provider. Those clients

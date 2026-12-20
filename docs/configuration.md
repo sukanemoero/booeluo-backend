@@ -4,6 +4,7 @@ This document is the reference for every booeluo configuration setting: how the 
 
 All booeluo binaries read one YAML file, given with `-config <file>` or the `BOOELUO_CONFIG` environment variable. [configs/booeluo.example.yaml](../configs/booeluo.example.yaml) is a commented example for local runs, and [deploy/config/booeluo.compose.yaml](../deploy/config/booeluo.compose.yaml) is the file mounted into the Compose containers.
 
+- [Backend ingress settings](#backend-ingress-settings)
 - [Where to change settings](#where-to-change-settings)
 - [How configuration is loaded](#how-configuration-is-loaded)
 - [Local Compose files](#local-compose-files)
@@ -17,16 +18,17 @@ All booeluo binaries read one YAML file, given with `-config <file>` or the `BOO
 ## Backend ingress settings
 
 These deployment settings belong in the repository-root `.env`; relative host
-paths resolve against `deploy/`. There is no `off|tls|mtls` mode enum. Caddy is
-always deployed. Secret contents never belong in dotenv.
+paths resolve against `deploy/`. For a step-by-step example, see
+[HTTPS on a LAN](installation.md#https-on-a-lan). Caddy is always deployed.
+Secret contents never belong in dotenv.
 
 | Setting | Default | Meaning |
 |---|---|---|
 | `BOOELUO_INGRESS_TLS` | `false` | Explicit `true` enables HTTPS with the persistent Caddy internal CA. |
-| `BOOELUO_INGRESS_SERVER_NAME` | empty | One DNS name or IPv4 literal, without scheme, port or wildcard; required for TLS. IPv6 certificate names are not part of this interface yet. |
-| `BOOELUO_INGRESS_CLIENT_CA_FILE` | empty | Public PEM client CA bundle; when set, TLS is required and client certificates are mandatory. Missing, invalid or expired CA input is an error, never ordinary TLS. |
-| `BOOELUO_API_HOST_PORT` | `8080` | Existing host API port, now owned only by Caddy. |
-| `BOOELUO_INGRESS_BIND_ADDRESS` | `127.0.0.1` | Bind boundary; keep loopback unless deliberately configuring a protected remote deployment. |
+| `BOOELUO_INGRESS_SERVER_NAME` | empty | Required for TLS. The DNS name or IPv4 address clients use in the URL, without scheme, port, CIDR suffix or wildcard. |
+| `BOOELUO_INGRESS_CLIENT_CA_FILE` | empty | Path to a public PEM CA bundle for verifying client certificates. Leave unset for HTTPS. Setting it requires TLS and makes client certificates mandatory (mTLS); an invalid bundle fails validation. |
+| `BOOELUO_API_HOST_PORT` | `8080` | TCP port published by Caddy for either HTTP or HTTPS. |
+| `BOOELUO_INGRESS_BIND_ADDRESS` | `127.0.0.1` | Host IP to listen on. Bootstrap allows loopback or, with TLS, a specific private IPv4 address (`10.0.0.0/8`, `172.16.0.0/12` or `192.168.0.0/16`). Use one address, not a subnet or `0.0.0.0`. |
 | `BOOELUO_API_RATE_LIMIT_RPM` / `api.rate_limit_rpm` | `600` | Token refill per minute, per configured principal and admission class; `0` explicitly disables this limiter, not authentication/upload/SSE guards; maximum 600000. |
 
 Rate-limit burst is derived as `max(1, min(120, rpm / 10))`; the default burst is
@@ -40,10 +42,10 @@ Standard Compose reserves `BOOELUO_API_PLAIN_HTTP_ONLY=true` (application key
 inline secrets. It defaults to false for native/non-ingress API deployments.
 Do not override it or publish `api.ports` to bypass ingress.
 
-Only the internal CA is automated in this iteration. Public ACME, externally
-provided server certificates and client-certificate issuance are not selected
-implicitly from hostname syntax. The runtime's Caddy/Go defaults permit hybrid
-post-quantum key exchange when the peer negotiates it; no PQC-only flag or
+Caddy issues and renews server certificates using its persistent internal CA.
+Using a DNS name does not enable public ACME. Standard Compose does not accept
+a custom server key pair or issue client certificates. The runtime's Caddy/Go
+defaults permit hybrid post-quantum key exchange when the peer negotiates it; no PQC-only flag or
 post-quantum certificate-signature promise is introduced.
 
 See [Operations](operations.md#backend-http-tls-and-mtls) for apply/export/recovery.
@@ -54,7 +56,7 @@ For the normal installation, copy the environment and application templates as d
 
 | File | Purpose | Common changes |
 |---|---|---|
-| `.env` | Host-side choices | Published ports, chosen application YAML, TLS directory, the AI switch `BOOELUO_AI_ENABLED` |
+| `.env` | Host-side choices | Published ports, [Caddy HTTPS](#backend-ingress-settings), chosen application YAML, the AI switch `BOOELUO_AI_ENABLED` |
 | `deploy/config/booeluo.local.yaml` | Application settings | Login policy, storage limits, internal service connections |
 | `deploy/compose.override.yaml` | Optional container mounts | Certificates, extra secrets, advanced deployment or optional browser hosting |
 | `deploy/config/moebooru.local.yaml` | Optional native Booru configuration | External Moebooru database, selected with `BOOELUO_BOORU_CONFIG_FILE` |
@@ -66,7 +68,7 @@ For the normal installation, copy the environment and application templates as d
 
 ### Example: change the API port
 
-Open `.env` with `vi` and change `BOOELUO_API_HOST_PORT=8080` to `BOOELUO_API_HOST_PORT=8090`. Start or recreate the API with the same local configuration and use http://127.0.0.1:8090 (HTTPS if API TLS is configured). Do not change the internal API listen port or the database hostnames.
+Open `.env` with `vi` and change `BOOELUO_API_HOST_PORT=8080` to `BOOELUO_API_HOST_PORT=8090`. [Recreate the ingress](operations.md#apply-ingress-settings) and use `http://127.0.0.1:8090` with the default HTTP settings, or the HTTPS endpoint reported by `make tls-status`. Do not change the internal API listen port or the database hostnames.
 
 ### Example: allow administrator sign-in
 
@@ -159,7 +161,7 @@ Every secret setting accepts both a **file** and a **direct value**:
 | API bearer token | `api.principals[].token_file` / `BOOELUO_API_PRINCIPAL_<NAME>_TOKEN_FILE` | `api.principals[].token` / `BOOELUO_API_PRINCIPAL_<NAME>_TOKEN` | |
 | PostgreSQL CA, client certificate, client key | `postgres.sslrootcert`, `sslcert`, `sslkey` / `BOOELUO_POSTGRES_SSLROOTCERT`, `_SSLCERT`, `_SSLKEY` | `postgres.sslrootcert_pem`, `sslcert_pem`, `sslkey_pem` / `BOOELUO_POSTGRES_SSLROOTCERT_PEM`, `_SSLCERT_PEM`, `_SSLKEY_PEM` | `ca.crt`, `tls.crt`, `tls.key` of `postgres.tls_dir` / `BOOELUO_POSTGRES_TLS_DIR` |
 | NATS CA, client certificate, client key | `nats.tls.ca_file`, `cert_file`, `key_file` / `BOOELUO_NATS_TLS_CA_FILE`, `_CERT_FILE`, `_KEY_FILE` | `nats.tls.ca`, `cert`, `key` / `BOOELUO_NATS_TLS_CA`, `_CERT`, `_KEY` | `ca.crt`, `tls.crt`, `tls.key` of `nats.tls.dir` / `BOOELUO_NATS_TLS_DIR` |
-| API listener certificate and key | `api.tls.cert_file`, `key_file` / `BOOELUO_API_TLS_CERT_FILE`, `_KEY_FILE` | `api.tls.cert`, `key` / `BOOELUO_API_TLS_CERT`, `_KEY` | `tls.crt`, `tls.key` of `api.tls.dir` / `BOOELUO_API_TLS_DIR` |
+| Native API listener certificate and key (outside standard Compose) | `api.tls.cert_file`, `key_file` / `BOOELUO_API_TLS_CERT_FILE`, `_KEY_FILE` | `api.tls.cert`, `key` / `BOOELUO_API_TLS_CERT`, `_KEY` | `tls.crt`, `tls.key` of `api.tls.dir` / `BOOELUO_API_TLS_DIR` |
 
 Provider API keys for AI are not settings of this file: they are referenced from the provider file by `api_key_file` or `api_key_env`, where configuring both is an error instead of a precedence ([Authentication and secret references](#authentication-and-secret-references)).
 
@@ -190,7 +192,7 @@ A key present in the YAML file counts as explicit even when it equals the defaul
 
 > **Compose:** the default stack sets these settings explicitly, so mounting a directory alone does not change the connection. [deploy/config/booeluo.compose.yaml](../deploy/config/booeluo.compose.yaml) sets `postgres.host`, `port`, `database` and `user`, and `deploy/compose.yaml` sets `BOOELUO_POSTGRES_PASSWORD_FILE` to the Compose secret. To take the connection from the directory, (1) use a local configuration without those four keys (copy [booeluo.local.example.yaml](../deploy/config/booeluo.local.example.yaml) to `deploy/config/booeluo.local.yaml`, delete them, and select it with `BOOELUO_CONFIG_FILE=./config/booeluo.local.yaml` in `.env`) or set `BOOELUO_POSTGRES_HOST`/`_PORT`/`_DATABASE`/`_USER` to the directory's values, and (2) point `BOOELUO_POSTGRES_PASSWORD_FILE` at the directory's `password` file in the override, as [compose.override.example.yaml](../deploy/compose.override.example.yaml) does. Any `BOOELUO_POSTGRES_HOST`/`_PORT`/`_DATABASE`/`_USER` in your shell or `.env` is passed through and wins too.
 
-**TLS directory** (`postgres.tls_dir`, `nats.tls.dir`, `api.tls.dir`): the keys of a `kubernetes.io/tls` Secret, `tls.crt` and `tls.key` ([Kubernetes TLS Secrets](https://kubernetes.io/docs/concepts/configuration/secret/#tls-secrets)), plus `ca.crt` as used by cert-manager and CloudNativePG CA secrets. Each key is optional and is resolved per item: the directory must contain at least one key the setting uses, and certificate and key must be present together in the final result, so a directory with only `tls.crt` is fine when `key_file` (or the inline key) supplies the key. The api uses only `tls.crt` and `tls.key`; a directory with only `ca.crt` is rejected for the api with a clear error. Per item, the `*_file` setting wins over the directory key, which wins over inline PEM.
+**TLS directory** (`postgres.tls_dir`, `nats.tls.dir`, or `api.tls.dir` outside standard Compose): the keys of a `kubernetes.io/tls` Secret, `tls.crt` and `tls.key` ([Kubernetes TLS Secrets](https://kubernetes.io/docs/concepts/configuration/secret/#tls-secrets)), plus `ca.crt` as used by cert-manager and CloudNativePG CA secrets. Each key is optional and is resolved per item: the directory must contain at least one key the setting uses, and certificate and key must be present together in the final result, so a directory with only `tls.crt` is fine when `key_file` (or the inline key) supplies the key. The api uses only `tls.crt` and `tls.key`; a directory with only `ca.crt` is rejected for the api with a clear error. Per item, the `*_file` setting wins over the directory key, which wins over inline PEM.
 
 Compose example (directories exported from such Secrets, or created by hand):
 
@@ -200,11 +202,9 @@ services:
   api:
     volumes:
       - /srv/booeluo/postgres-app:/run/secrets/postgres-app:ro   # username, password, host, port, dbname
-      - /srv/booeluo/api-tls:/run/secrets/api-tls:ro             # tls.crt, tls.key
     environment:
       BOOELUO_POSTGRES_CNPG_SECRET_DIR: /run/secrets/postgres-app
       BOOELUO_POSTGRES_PASSWORD_FILE: /run/secrets/postgres-app/password
-      BOOELUO_API_TLS_DIR: /run/secrets/api-tls
 ```
 
 Single files can also be Compose secrets (`secrets:` with `file:`), mounted at `/run/secrets/<name>` and referenced by a `*_FILE` variable, as the passwords and tokens are by default. The directory layout matches what CloudNativePG/Kubernetes mount, but no Kubernetes manifests are provided: the supported deployment is Compose.
@@ -479,8 +479,8 @@ The other keys configure the heartbeat every long-running role records in Postgr
 |---|---|---|
 | `listen_address` | `127.0.0.1:8080` | Compose sets `0.0.0.0:8080` inside the container |
 | `principals` | none | 1 .. 32 entries of `name` (`^[a-z][a-z0-9_]{0,31}$`), `role` (`client` or `admin`), `token_file` (recommended) or `token` |
-| `tls.cert_file`, `tls.key_file` | empty | see [TLS](#api-listener) |
-| `tls.cert`, `tls.key`, `tls.dir` | empty | inline PEM / TLS directory; see [Secrets](#secrets) |
+| `tls.cert_file`, `tls.key_file` | empty | [Native API listener](#api-listener) only; rejected in standard Compose |
+| `tls.cert`, `tls.key`, `tls.dir` | empty | Native listener only; [inline PEM or TLS directory](#secrets) |
 | `max_body_bytes` | `16384` | 1 KiB .. 1 MiB per JSON request body |
 | `read_header_timeout` | `5s` | 1s .. 1m, at most `read_timeout` |
 | `read_timeout` | `15s` | 1s .. 5m; also bounds upload bodies |
@@ -1245,7 +1245,14 @@ Messages are quoted from the software; `<...>` stands for a name from your file.
 
 ## TLS
 
-TLS is off by default for every connection and can be enabled independently. Each certificate, key and CA can come from a file, inline PEM or a TLS directory (see [Secrets](#secrets); file > directory > inline). All material is read and checked at startup, so a missing or invalid file fails startup. Private keys must be unencrypted PEM. Server verification is never disabled except where the sslmode asks for it (`allow`, `prefer`, `require` without a CA).
+For incoming HTTPS in standard Compose, configure [Caddy ingress](#backend-ingress-settings).
+Connections to PostgreSQL, NATS, Booru and AI providers have independent TLS settings.
+The [Compose TLS overlay](operations.md#tls-in-compose) mounts files for outbound
+connections; it does not enable HTTPS on the backend.
+
+PostgreSQL, NATS and the native API listener accept files, TLS directories or
+inline PEM (in that order of precedence; see [Secrets](#secrets)). Private keys
+must be unencrypted PEM. Invalid or missing configured files fail startup.
 
 ### PostgreSQL
 
@@ -1276,11 +1283,12 @@ Any `tls.*` setting with a `nats://` URL is rejected. A server that itself requi
 
 ### API listener
 
-TLS for the API listener is optional in the standard headless, loopback-only deployment. The optional browser configuration uses secure cookies over HTTPS; follow [UI development](ui-development.md#local-web-ui-step-by-step) for that separate setup.
+**Standard Compose:** Caddy terminates TLS and proxies to the private Go API over
+HTTP. Use [ingress settings](#backend-ingress-settings). The deployment rejects
+`api.tls` and `BOOELUO_API_TLS_*` settings. For browser sessions and secure cookies,
+see [UI development](ui-development.md#local-web-ui-step-by-step).
 
-Set a certificate and its key to serve HTTPS directly (TLS 1.2 or later): `api.tls.cert_file` and `api.tls.key_file` (`BOOELUO_API_TLS_CERT_FILE`, `BOOELUO_API_TLS_KEY_FILE`), inline `api.tls.cert` and `api.tls.key` (`BOOELUO_API_TLS_CERT`, `BOOELUO_API_TLS_KEY`), or a TLS directory `api.tls.dir` (`BOOELUO_API_TLS_DIR`). Otherwise the API serves plain HTTP, and the usual alternative is a TLS-terminating reverse proxy in front of the loopback listener.
-
-In Compose, certificate files are mounted with the overlay [deploy/compose.tls.yaml](../deploy/compose.tls.yaml); see [operations.md](operations.md#tls-in-compose).
+**Native API outside standard Compose:** set a certificate and its key to serve HTTPS directly (TLS 1.2 or later): `api.tls.cert_file` and `api.tls.key_file` (`BOOELUO_API_TLS_CERT_FILE`, `BOOELUO_API_TLS_KEY_FILE`), inline `api.tls.cert` and `api.tls.key` (`BOOELUO_API_TLS_CERT`, `BOOELUO_API_TLS_KEY`), or a TLS directory `api.tls.dir` (`BOOELUO_API_TLS_DIR`). Otherwise the API serves plain HTTP, and the usual alternative is a TLS-terminating reverse proxy in front of the loopback listener.
 
 ### AI provider connections
 
