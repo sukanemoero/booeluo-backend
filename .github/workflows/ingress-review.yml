@@ -1,0 +1,59 @@
+name: Backend ingress review
+
+on:
+  push:
+    branches: [feat/caddy-ingress-tls-rate-limit]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ingress-review-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  source-snapshot:
+    name: Pinned review source
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    env:
+      GIT_DEFAULT_HASH: sha256
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Archive tracked source only
+        shell: bash
+        run: |
+          set -euo pipefail
+          git rev-parse HEAD > "$RUNNER_TEMP/source-commit.txt"
+          git archive --format=tar HEAD | gzip -n > "$RUNNER_TEMP/booeluo-source.tar.gz"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ingress-review-source
+          path: |
+            ${{ runner.temp }}/booeluo-source.tar.gz
+            ${{ runner.temp }}/source-commit.txt
+          retention-days: 1
+
+  go-checks:
+    name: Backend Go checks
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      GIT_DEFAULT_HASH: sha256
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+      - name: Unit tests
+        run: go test ./...
+      - name: Race checks for API
+        run: go test -race ./internal/modules/api/...
+      - name: Build role commands
+        run: go build ./cmd/...
