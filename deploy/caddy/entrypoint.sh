@@ -26,12 +26,17 @@ case "$old:$mode" in
 esac
 # A surviving policy must not hide a lost signing authority. Never replace it
 # silently. Losing the whole volume also requires recovery from backup.
-case "$old" in tls|mtls)
+authority=/data/booeluo-ingress/ca-initialized
+had_tls=false
+case "$old" in tls|mtls) had_tls=true;; esac
+[ ! -e "$authority" ] || had_tls=true
+if [ "$had_tls" = true ]; then
     [ -s /data/caddy/pki/authorities/local/root.crt ] && [ -s /data/caddy/pki/authorities/local/root.key ] || fail 'existing CA is missing; restore the original caddy-data volume'
-    ;;
-esac
+fi
 # Provision/validate before publishing the policy. Failure never starts HTTP.
 caddy validate --config /run/caddy/Caddyfile --adapter caddyfile
+# Preserve the authority requirement even after an acknowledged HTTP switch.
+if [ "$mode" != http ]; then printf 'initialized\n' > "$authority"; fi
 printf '%s\n' "$mode" > "$state.tmp"
 mv "$state.tmp" "$state"
 # This is a conservative policy marker, not proof of a successful handshake.

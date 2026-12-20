@@ -62,7 +62,7 @@ compose)
     *" version "*) probe compose "$@"; exit 0 ;;
     *" up --help "*) probe compose "$@"; printf '%s\n' '  --wait  Wait' '  --wait-timeout int'; exit 0 ;;
     *" config --quiet "*) probe compose "$@"; exec bash "$FAKE_ROOT/deploy/compose-compat.sh" "$FAKE_REAL" compose "$@" ;;
-    *" ps -a "*) probe compose "$@"; exit 0 ;;
+    *" ps -a "*|*" ps -q ingress "*) probe compose "$@"; exit 0 ;;
   esac
   for a in "$@"; do
     case "$a" in
@@ -308,7 +308,7 @@ func serviceEnv(doc map[string]any, svc string) map[string]any {
 var profilesLine = regexp.MustCompile(`(?m)^  profiles:\s+(.*)$`)
 
 func TestPlanAllTopologies(t *testing.T) {
-	roles := []string{"api", "coordinator", "migrate", "outbox", "worker-embedding"}
+	roles := []string{"api", "coordinator", "ingress", "migrate", "outbox", "worker-embedding"}
 	cases := []struct {
 		pg, nats string
 		profiles string

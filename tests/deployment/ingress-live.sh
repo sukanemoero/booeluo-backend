@@ -116,6 +116,8 @@ start false '' 1;ready
 # Re-enable TLS without rotating the existing CA.
 start true '';ready
 [[ $(request --cacert "$work/root.pem" --resolve "$resolve" "$url") == ok ]]
+# A temporary, acknowledged HTTP switch must not forget the existing CA.
+start false '' 1;ready
 # Simulated partial PKI loss must not initialize a replacement authority.
 "$engine" exec "$app" rm /data/caddy/pki/authorities/local/root.key
 start true '';refused 'existing CA is missing'
