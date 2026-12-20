@@ -5,7 +5,7 @@ on:
     branches: [feat/caddy-ingress-tls-rate-limit]
   workflow_dispatch:
   pull_request:
-    paths: ['deploy/caddy/**', 'deploy/compose.yaml', 'deploy/lifecycle*', 'internal/modules/ratelimit/**', 'internal/modules/api/**', 'internal/core/config/**', 'tests/deployment/ingress*', '.github/workflows/ingress-review.yml']
+    paths: ['deploy/caddy/**', 'deploy/compose.yaml', 'deploy/lifecycle*', 'internal/modules/ratelimit/**', 'internal/modules/api/**', 'internal/core/config/**', 'tests/deployment/ingress*', 'tests/bootstrap/**', '.github/workflows/ingress-review.yml']
 
 permissions:
   contents: read
@@ -33,6 +33,10 @@ jobs:
       - run: go test -count=1 ./internal/core/config/... ./internal/modules/api/... ./internal/modules/ratelimit/... ./cmd/api/...
       - run: go test -race -count=1 ./internal/modules/api/... ./internal/modules/ratelimit/...
       - run: go build ./cmd/...
+      - name: Bootstrap contracts with real Compose rendering
+        env:
+          BOOELUO_BOOTSTRAP_TEST_ENGINE: docker
+        run: go test -count=1 ./tests/bootstrap/...
 
   full-suite:
     name: Full Go regression (baseline failures remain visible)
