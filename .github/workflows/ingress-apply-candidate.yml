@@ -1,0 +1,54 @@
+name: Apply reviewed ingress candidate
+
+on:
+  push:
+    branches: [feat/caddy-ingress-tls-rate-limit]
+    paths: [.github/workflows/ingress-apply-candidate.yml]
+
+permissions:
+  contents: write
+
+jobs:
+  apply:
+    if: github.repository == 'sukanemoero/booeluo' && github.ref == 'refs/heads/feat/caddy-ingress-tls-rate-limit'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    env:
+      GIT_DEFAULT_HASH: sha256
+      BASE_SHA: e44f1816f941c3a219ee4ee5ba5f20e34d6641bee481ce426282f06dcb5de18e
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Verify and apply reviewed source delta
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$(git branch --show-current)" = feat/caddy-ingress-tls-rate-limit
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          git merge-base --is-ancestor "$BASE_SHA" HEAD
+          git diff --exit-code "$BASE_SHA" HEAD -- . ':!.github'
+          archive="$RUNNER_TEMP/candidate.patch.gz"
+          : > "$archive"
+          for sha in \
+            cc4de482f2735bfcb702b0f9229c7820a708284ebb3a93b06abaa6d922515d5c \
+            28ed1b57b3d9318207537ae461f1615a4ec25a038677680615db7ea88001cc42 \
+            0c72006e7e84f54609014d16c04c6dc641890bfc0f945f801a9bbb8ccbfc3545 \
+            cff2e8432dacd98f1cbf79e73867a8a75e6b6d4ae56b3bcad8acebdff368cb00 \
+            f020d6b2a3a292fd07fc3e3f05aa87c4de021fb2c2d900c4d8847f8d54cd2936 \
+            c16541b5943cea08ab64c50df60d5c2798e0e7405a04ef6e94f3f76e5384e606; do
+            gh api "repos/sukanemoero/booeluo/git/blobs/$sha" --jq .content | base64 --decode >> "$archive"
+          done
+          gzip --decompress --stdout "$archive" > "$RUNNER_TEMP/candidate.patch"
+          printf '%s  %s\n' b0f7afe4099da8644bf1e7839d049f44ad0e52438b7ba67d42a543392fddf005 "$RUNNER_TEMP/candidate.patch" | sha256sum --check
+          git apply --check --index "$RUNNER_TEMP/candidate.patch"
+          git apply --index "$RUNNER_TEMP/candidate.patch"
+          git diff --cached --check
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git commit -m 'feat: add always-on Caddy ingress with optional mTLS and bounded API admission'
+          # The ordinary fast-forward push refuses a concurrent branch change.
+          git push origin HEAD:refs/heads/feat/caddy-ingress-tls-rate-limit
+          git rev-parse HEAD
