@@ -4,6 +4,8 @@ on:
   push:
     branches: [feat/caddy-ingress-tls-rate-limit]
   workflow_dispatch:
+  pull_request:
+    paths: ['deploy/caddy/**', 'deploy/compose.yaml', 'deploy/lifecycle*', 'internal/modules/ratelimit/**', 'internal/modules/api/**', 'internal/core/config/**', 'tests/deployment/ingress*', '.github/workflows/ingress-review.yml']
 
 permissions:
   contents: read
@@ -12,13 +14,85 @@ concurrency:
   group: ingress-review-${{ github.ref }}
   cancel-in-progress: true
 
+env:
+  GIT_DEFAULT_HASH: sha256
+
 jobs:
+  focused-go:
+    name: API/config/rate-limit tests and role builds
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+      - run: go test -count=1 ./internal/core/config/... ./internal/modules/api/... ./internal/modules/ratelimit/... ./cmd/api/...
+      - run: go test -race -count=1 ./internal/modules/api/... ./internal/modules/ratelimit/...
+      - run: go build ./cmd/...
+
+  full-suite:
+    name: Full Go regression (baseline failures remain visible)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+      - run: go test -count=1 ./...
+
+  host-tests:
+    name: Host deployment contracts
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install PyYAML python-dotenv
+      - run: make test-deployment-unit
+
+  transport:
+    name: Disposable Caddy HTTP TLS mTLS (${{ matrix.engine }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        engine: [docker, podman]
+    env:
+      CONTAINER_ENGINE: ${{ matrix.engine }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Prepare rootless Podman
+        if: matrix.engine == 'podman'
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y podman uidmap slirp4netns fuse-overlayfs
+          uid=$(id -u)
+          sudo loginctl enable-linger "$USER"
+          sudo systemctl start "user@$uid.service"
+          printf 'XDG_RUNTIME_DIR=/run/user/%s\nDBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/%s/bus\n' "$uid" "$uid" >> "$GITHUB_ENV"
+      - run: bash tests/deployment/ingress-live.sh
+
   source-snapshot:
     name: Pinned review source
     runs-on: ubuntu-24.04
     timeout-minutes: 5
-    env:
-      GIT_DEFAULT_HASH: sha256
     steps:
       - uses: actions/checkout@v4
         with:
@@ -36,24 +110,3 @@ jobs:
             ${{ runner.temp }}/booeluo-source.tar.gz
             ${{ runner.temp }}/source-commit.txt
           retention-days: 1
-
-  go-checks:
-    name: Backend Go checks
-    runs-on: ubuntu-24.04
-    timeout-minutes: 20
-    env:
-      GIT_DEFAULT_HASH: sha256
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-      - uses: actions/setup-go@v5
-        with:
-          go-version-file: go.mod
-          cache: true
-      - name: Unit tests
-        run: go test ./...
-      - name: Race checks for API
-        run: go test -race ./internal/modules/api/...
-      - name: Build role commands
-        run: go build ./cmd/...
