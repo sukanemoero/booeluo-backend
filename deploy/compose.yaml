@@ -35,7 +35,8 @@
 #   worker-vision    vision worker (profile `semantic`, opt-in): one
 #                    provider call per stored image; needs the AI overlay
 #                    deploy/compose.ai.yaml (below)
-#   api              HTTP API (PostgreSQL only), published on
+#   api              private HTTP API (PostgreSQL only)
+#   ingress          always-on Caddy; loopback HTTP by default, optional TLS/mTLS
 #                    127.0.0.1:${BOOELUO_API_HOST_PORT:-8080}
 #
 # Fixtures: BOOELUO_FIXTURE_DIR (default ../testdata/fixtures, a small
@@ -669,6 +670,61 @@ services:
           memory: 128m
           pids: 256
 
+  ingress:
+    # Same upstream pin as the independent frontend; no third-party modules.
+    image: docker.io/library/caddy:2.11.9-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0
+    entrypoint: ["/bin/sh", "/etc/booeluo-ingress/entrypoint.sh"]
+    restart: unless-stopped
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    networks: [backend]
+    # One application endpoint. No HTTP redirect port or public admin socket.
+    ports:
+      - "${BOOELUO_INGRESS_BIND_ADDRESS:-127.0.0.1}:${BOOELUO_API_HOST_PORT:-8080}:8080"
+    environment:
+      BOOELUO_INGRESS_TLS: "${BOOELUO_INGRESS_TLS:-false}"
+      BOOELUO_INGRESS_SERVER_NAME: "${BOOELUO_INGRESS_SERVER_NAME:-}"
+      BOOELUO_INGRESS_CLIENT_CA_FILE: "${BOOELUO_INGRESS_CLIENT_CA_FILE:-}"
+      # Invocation-local acknowledgement, not a permanent .env setting.
+      TLS_DOWNGRADE_CONFIRM: "${TLS_DOWNGRADE_CONFIRM:-0}"
+    volumes:
+      - type: bind
+        source: ./caddy
+        target: /etc/booeluo-ingress
+        read_only: true
+        bind:
+          create_host_path: false
+          selinux: z
+      - type: bind
+        source: ${BOOELUO_INGRESS_CLIENT_CA_FILE:-./caddy/no-client-ca.txt}
+        target: /run/ingress/client-ca.pem
+        read_only: true
+        bind:
+          create_host_path: false
+          selinux: z
+      - caddy-data:/data
+      - caddy-config:/config
+    tmpfs:
+      - /run/caddy:rw,noexec,nosuid,size=8m,mode=0700
+      - /tmp:rw,noexec,nosuid,size=16m,mode=1777
+    depends_on:
+      api:
+        condition: service_healthy
+    healthcheck:
+      # Loopback-only admin listener: configuration readiness, not end-to-end.
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:2019/config/"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
+    stop_grace_period: 40s
+    deploy:
+      resources:
+        limits:
+          memory: 128m
+          pids: 256
+
   api:
     <<: *role
     image: localhost/booeluo/processing-api:${BOOELUO_IMAGE_TAG:-0.1.0-p0}
@@ -677,15 +733,8 @@ services:
       dockerfile: Dockerfile
       args:
         SERVICE: api
-    # PostgreSQL only: status reads keep working while NATS is down. The
-    # process listens on all container interfaces; the host publishes it on
-    # loopback only. Bearer tokens are Compose secrets referenced by the
-    # api.principals token files of the mounted config. API settings (api:
-    # section) can be overridden with BOOELUO_API_* variables passed through
-    # below; TLS for the listener is optional (compose.tls.yaml +
-    # BOOELUO_API_TLS_CERT_FILE / BOOELUO_API_TLS_KEY_FILE).
-    ports:
-      - "127.0.0.1:${BOOELUO_API_HOST_PORT:-8080}:8080"
+    # Private HTTP upstream of ingress. The same host port now belongs only
+    # to Caddy; do not re-publish this service to bypass TLS/mTLS.
     volumes:
       - type: bind
         source: ${BOOELUO_CONFIG_FILE:-./config/booeluo.compose.yaml}
@@ -710,11 +759,13 @@ services:
       BOOELUO_PROVIDERS_ENABLED: "false"
       BOOELUO_POSTGRES_PASSWORD_FILE: /run/secrets/postgres_password
       BOOELUO_API_LISTEN_ADDRESS: 0.0.0.0:8080
+      BOOELUO_API_PLAIN_HTTP_ONLY: "true"
       BOOELUO_API_TLS_CERT_FILE:
       BOOELUO_API_TLS_KEY_FILE:
       BOOELUO_API_TLS_CERT:
       BOOELUO_API_TLS_KEY:
       BOOELUO_API_TLS_DIR:
+      BOOELUO_API_RATE_LIMIT_RPM:
       BOOELUO_API_MAX_BODY_BYTES:
       BOOELUO_API_READ_HEADER_TIMEOUT:
       BOOELUO_API_READ_TIMEOUT:
@@ -1204,6 +1255,9 @@ networks:
   backend: {}
 
 volumes:
+  # PKI authority is durable and sensitive; never delete on rebuild or sync.
+  caddy-data: {}
+  caddy-config: {}
   postgres-data: {}
   # Data of postgres-booru (POSTGRES_INSTANCES=2 only).
   postgres-booru-data: {}

@@ -147,7 +147,7 @@ ifneq ($(CHECK),1)
 down:
 	$(GATE_CONTROL)
 	@$(MAKE) library-guard GUARD_MODE=scope
-	$(LIBRARY_COMPOSE) stop --timeout 60 api coordinator outbox
+	$(LIBRARY_COMPOSE) stop --timeout 60 ingress api coordinator outbox
 	$(LIBRARY_COMPOSE) stop --timeout 60 worker-ingestion worker-metadata worker-attributes worker-vision worker-embedding
 	$(LIBRARY_COMPOSE) down --timeout 60
 endif
@@ -196,6 +196,7 @@ verify:
 	$(if $(AI_ON),$(LIBRARY_COMPOSE) exec -T worker-attributes /app -healthcheck)
 	$(if $(AI_ON),$(LIBRARY_COMPOSE) exec -T worker-vision /app -healthcheck)
 	$(if $(and $(AI_ON),$(filter managed,$(AI_MODE))),@$(MAKE) ai-status)
+	@$(MAKE) tls-status
 	@echo 'verify: selected role and feature probes passed; run end-to-end acceptance separately.'
 
 # Synchronize the reviewed checkout and its exact upstream runtime image pins.
@@ -264,3 +265,12 @@ stats:
 	@case '$(SERVICE)' in -*|*[!a-zA-Z0-9_-]*) echo 'SERVICE must be a single Compose service name' >&2; exit 1;; esac
 	@set -eu; ids=$($(LIBRARY_COMPOSE) ps -q $(SERVICE)); \
 	  if [ -z "$$ids" ]; then echo 'No running project containers'; else $(CONTAINER_ENGINE) stats --no-stream $$ids; fi
+
+# TLS helpers are read-only. Certificate renewal is Caddy's responsibility.
+# No client-key issuer, enrollment API, new identity store or second lifecycle.
+.PHONY: ingress-check tls-status tls-export
+ingress-check:
+	@bash deploy/caddy/check.sh -- env $(LIBRARY_COMPOSE)
+
+tls-status tls-export:
+	@bash deploy/caddy/inspect.sh '$@' -- env $(LIBRARY_COMPOSE)

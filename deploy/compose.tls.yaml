@@ -7,12 +7,12 @@
 #   BOOELUO_TLS_DIR=/path/to/tls \
 #   BOOELUO_NATS_URL=tls://nats.internal:4222 BOOELUO_NATS_TLS_CA_FILE=/run/tls/nats-ca.pem \
 #   BOOELUO_POSTGRES_SSLMODE=verify-full BOOELUO_POSTGRES_SSLROOTCERT=/run/tls/pg-ca.pem \
-#   BOOELUO_API_TLS_CERT_FILE=/run/tls/api.pem BOOELUO_API_TLS_KEY_FILE=/run/tls/api.key \
 #   podman compose -f deploy/compose.yaml -f deploy/compose.tls.yaml up -d --build
 #
-# The API listener serves HTTPS only when both BOOELUO_API_TLS_* files are set
-# (otherwise plain HTTP on the loopback-published port; a TLS-terminating
-# reverse proxy is the alternative).
+# This overlay configures outbound PostgreSQL/NATS client TLS only. Standard
+# Compose keeps the Go API private and plain HTTP behind the always-on Caddy.
+# Configure BOOELUO_INGRESS_TLS for HTTPS/mTLS on that published endpoint;
+# native BOOELUO_API_TLS_* settings are rejected in this topology.
 #
 # The containers run as UID/GID 65532: the files (including private keys)
 # must be readable by that user. Keys are never part of an image.

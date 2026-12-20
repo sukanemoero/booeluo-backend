@@ -61,6 +61,10 @@ if step ENG-001 'Container CLI' 'Install the selected Docker or Podman executabl
         step CMP-002 'Compose readiness flags' 'Use a supported Compose provider and the native adapter for bounded readiness.' wait_supported || :
       fi
       if step CMP-003 'Effective Compose configuration' 'Check profiles, overlays, .env and service dependencies; use make compose-config for local debugging.' "${compose[@]}" config --quiet; then
+        case "$target" in
+          compose-up|core-up|ai-start-configured|ai-up|ai-recreate|install|install-plan|up|sync|upgrade|redeploy)
+            step ING-001 'Single endpoint and TLS policy' 'Review ingress settings, client CA and local port overrides; do not publish api directly.' bash deploy/caddy/check.sh -- "${compose[@]}" || :;;
+        esac
         step CMP-004 'Project containers accessible' 'Check the current engine/project and container permissions.' "${compose[@]}" ps -a || :
       else
         blocked CMP-004 'Project container inspection depends on a valid model.'

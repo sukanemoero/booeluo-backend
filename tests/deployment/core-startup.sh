@@ -26,6 +26,8 @@ set -eu
 # operation log below for the original mutation/order assertions.
 case "$1" in version|info) exit 0;; esac
 case " $* " in
+  *" config --format json "*) printf '%s\n' '{"name":"booeluo-core-unit","services":{"api":{"environment":{"BOOELUO_API_PLAIN_HTTP_ONLY":"true"}},"ingress":{"environment":{"BOOELUO_INGRESS_TLS":"false"},"ports":[{"target":8080,"published":"8080","host_ip":"127.0.0.1","protocol":"tcp"}]}}}'; exit 0;;
+  *" ps -q ingress "*) exit 0;;
   *" version "*|*" config --quiet "*|*" ps -a "*) exit 0;;
   *" up --help "*) printf '%s\n' '  --wait   Wait' '  --wait-timeout int'; exit 0;;
 esac

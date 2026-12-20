@@ -52,6 +52,31 @@ make test-race  # go test -race ./...
 
 `go test ./...` skips every test that needs a database or broker unless the variables below are set. `make check` also runs `compose config` through `podman compose` (or `CONTAINER_ENGINE=docker`), so a compose provider must be installed; nothing is started.
 
+## Caddy ingress and principal admission
+
+```bash
+go test -race ./internal/modules/ratelimit/... ./internal/modules/api/... ./internal/core/config/...
+bash tests/deployment/ingress.sh
+make test-deployment-unit
+CONTAINER_ENGINE=docker bash tests/deployment/ingress-live.sh
+```
+
+The first three are daemon-free (with the repository Go version and host tools).
+The live runner pulls the pinned Caddy image and creates only uniquely named
+disposable containers, network, PKI and volumes. It checks HTTP, HTTPS trust and
+hostname validation, mandatory mTLS with absent/wrong/valid client certificates,
+CA retention across recreation, explicit downgrade and partial-CA-loss refusal.
+It uses a deterministic HTTP upstream, not a real library or paid AI provider.
+This does not prove frontend integration, a full backup/restore/sync drill,
+SELinux enforcement, certificate renewal over time, or negotiated PQC.
+
+Baseline note: the pre-change `dev` snapshot at
+`e44f1816f941c3a219ee4ee5ba5f20e34d6641bee481ce426282f06dcb5de18e`
+failed `TestLoadMigrations` (47 embedded versus 32 expected) and
+`TestNormalizedDuplicateRetainsInput` in run `50605646960`. Preserve that evidence;
+do not weaken unrelated storage guards or call a focused ingress pass a complete
+regression pass. Current candidate results must be recorded at their tested SHA.
+
 ## Integration tests
 
 | Variable | Needed for |

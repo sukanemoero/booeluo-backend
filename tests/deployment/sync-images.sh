@@ -19,7 +19,8 @@ pin=$(printf 'a%.0s' {1..64})
 pg="docker.io/pgvector/pgvector:pg18@sha256:$pin"
 nats="docker.io/library/nats:2@sha256:$pin"
 clam="docker.io/clamav/clamav@sha256:$pin"
-jq -n --arg pg "$pg" --arg nats "$nats" --arg clam "$clam" '{services:{postgres:{image:$pg},"postgres-booru":{image:$pg},nats:{image:$nats},clamav:{image:$clam},api:{image:"localhost/booeluo/api",build:{}},moebooru:{image:"localhost/booeluo/moebooru",pull_policy:"never"}}}' >"$MODEL"
+caddy="docker.io/library/caddy@sha256:$pin"
+jq -n --arg pg "$pg" --arg nats "$nats" --arg clam "$clam" --arg caddy "$caddy" '{services:{postgres:{image:$pg},"postgres-booru":{image:$pg},nats:{image:$nats},clamav:{image:$clam},ingress:{image:$caddy},api:{image:"localhost/booeluo/api",build:{}},moebooru:{image:"localhost/booeluo/moebooru",pull_policy:"never"}}}' >"$MODEL"
 cp "$MODEL" "$TMP/good"
 run() { bash "$ROOT/deploy/sync-images.sh" "$1" "$TMP/engine" "$2" -- "$TMP/engine" compose; }
 reject() { if run "$@" >"$TMP/out" 2>&1; then echo 'unexpected success' >&2; exit 1; fi; }
@@ -28,11 +29,12 @@ run plan bundled >"$TMP/out"
 [[ ! -s $LOG ]]
 grep -Fq "$clam" "$TMP/out"
 run pull bundled-postgres,bundled-postgres-booru,bundled-nats
-[[ $(wc -l <"$LOG") == 3 ]]
-for image in "$pg" "$nats" "$clam"; do grep -Fxq "$image" "$LOG"; done
+[[ $(wc -l <"$LOG") == 4 ]]
+for image in "$pg" "$nats" "$clam" "$caddy"; do grep -Fxq "$image" "$LOG"; done
 : >"$LOG"
 run pull ''
-[[ $(cat "$LOG") == "$clam" ]]
+[[ $(wc -l <"$LOG") == 2 ]]
+for image in "$clam" "$caddy"; do grep -Fxq "$image" "$LOG"; done
 : >"$LOG"
 jq '.services.clamav.image="docker.io/clamav/clamav:latest"' "$TMP/good" >"$MODEL"
 reject pull bundled

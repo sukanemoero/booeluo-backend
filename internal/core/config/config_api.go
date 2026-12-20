@@ -101,6 +101,13 @@ var (
 
 // APIConfig configures the HTTP API role.
 type APIConfig struct {
+	// PlainHTTPOnly is enforced by the standard ingress deployment. Native
+	// API TLS remains available outside that deployment, but cannot be
+	// silently combined with an HTTP reverse-proxy upstream.
+	PlainHTTPOnly bool `yaml:"plain_http_only"`
+	// RateLimitRPM bounds per-principal API, media and stream admission separately.
+	// Zero disables only request-rate limiting, never auth or resource quotas.
+	RateLimitRPM int                   `yaml:"rate_limit_rpm"`
 	AIManagement APIAIManagementConfig `yaml:"ai_management"`
 	// Postgres optionally overrides the top-level postgres baseline for this
 	// role; see PostgresOverride.
@@ -326,6 +333,9 @@ func principalTokenEnvName(name string) string {
 
 func (a APIConfig) validate() []error {
 	var errs []error
+	if a.RateLimitRPM < 0 || a.RateLimitRPM > 600000 {
+		errs = append(errs, fmt.Errorf("api.rate_limit_rpm must be between 0 and 600000"))
+	}
 	add := func(format string, args ...any) { errs = append(errs, fmt.Errorf(format, args...)) }
 	durationIn := func(key string, v, lo, hi time.Duration) {
 		if v < lo || v > hi {
@@ -370,6 +380,9 @@ func (a APIConfig) validate() []error {
 		tokens[p.Token.Reveal()] = p.Name
 	}
 	t := a.TLS
+	if a.PlainHTTPOnly && t.Enabled() {
+		add("api.plain_http_only forbids native API TLS; configure ingress TLS instead")
+	}
 	for _, f := range []struct{ key, val string }{{"cert_file", t.CertFile}, {"key_file", t.KeyFile}, {"dir", t.Dir}} {
 		if strings.ContainsAny(f.val, "\x00\n\r") {
 			add("api.tls.%s must be a single path", f.key)

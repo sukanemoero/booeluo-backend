@@ -159,9 +159,9 @@ type Stores struct {
 	// Catalog serves GET /v1/search/spaces (S7b; needs Knowledge too).
 	Catalog SearchCatalogStore
 	// AIDrafts is optional, admin-only offline draft management.
-	AIDrafts airegistry.DraftStore
-	AICredentials airegistry.CredentialManager
-	AITests airegistry.TestStore
+	AIDrafts         airegistry.DraftStore
+	AICredentials    airegistry.CredentialManager
+	AITests          airegistry.TestStore
 	AIConfigurations airegistry.ConfigurationManager
 }
 
@@ -196,6 +196,8 @@ type SSEOptions struct {
 
 // Options configures the module.
 type Options struct {
+	// RateLimitRPM is per principal and route class; zero disables admission throttling.
+	RateLimitRPM   int
 	Principals     []PrincipalConfig
 	MaxBodyBytes   int64
 	RequestTimeout time.Duration
@@ -243,7 +245,7 @@ type Options struct {
 	// their persisted plan document.
 	SemanticBindings jobs.SemanticBindings
 	// ManagedPlan replaces static binding resolution for new admissions only.
-	ManagedPlan func(context.Context,string,string,string)(jobs.Plan,error)
+	ManagedPlan func(context.Context, string, string, string) (jobs.Plan, error)
 	// PlanAvailable reports whether new jobs of a plan version may be
 	// admitted now, with an operator-facing reason when not (for example
 	// "AI is disabled on this server"). The reason is returned to the
@@ -265,6 +267,9 @@ type Options struct {
 // Validate checks the options.
 func (o Options) Validate() error {
 	var errs []error
+	if o.RateLimitRPM < 0 || o.RateLimitRPM > 600000 {
+		errs = append(errs, errors.New("api: rate_limit_rpm must be between 0 and 600000"))
+	}
 	add := func(format string, args ...any) { errs = append(errs, fmt.Errorf(format, args...)) }
 	if len(o.Principals) == 0 {
 		add("api: at least one principal is required")
@@ -324,12 +329,13 @@ var principalNameRe = regexp.MustCompile(`^[a-z][a-z0-9_]{0,31}$`)
 
 // Server is the API module. It is safe for concurrent use.
 type Server struct {
-	st      Stores
-	opts    Options
-	log     *slog.Logger
-	auth    *authenticator
-	metrics *metrics
-	handler http.Handler
+	st        Stores
+	opts      Options
+	log       *slog.Logger
+	auth      *authenticator
+	metrics   *metrics
+	handler   http.Handler
+	admission *admissionLimiter
 
 	sseMu     sync.Mutex
 	sseActive int
@@ -384,6 +390,7 @@ func New(st Stores, opts Options) (*Server, error) {
 	if opts.UI != nil {
 		s.ui = &staticUI{root: opts.UI}
 	}
+	s.admission = newAdmissionLimiter(opts.RateLimitRPM, opts.Principals, opts.Now())
 	s.handler = s.outer(s.routes())
 	return s, nil
 }
@@ -562,12 +569,18 @@ func (s *Server) wrap(rt routeSpec) http.Handler {
 			var aerr *apiError
 			p, aerr = s.authorize(r, rt.auth)
 			if aerr != nil {
+				if aerr == errUnauthorized && !s.admit(rec, r, rt, nil) {
+					return
+				}
 				if aerr == errUnauthorized {
 					w.Header().Set("WWW-Authenticate", `Bearer realm="booeluo"`)
 				}
 				s.writeError(rec, r, aerr)
 				return
 			}
+		}
+		if !s.admit(rec, r, rt, p) {
+			return
 		}
 		if !rt.stream && !selfTimed[rt.method+" "+rt.pattern] {
 			ctx, cancel := context.WithTimeout(r.Context(), s.opts.RequestTimeout)

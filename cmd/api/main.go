@@ -60,8 +60,8 @@ import (
 	"github.com/sukanemoero/booeluo/internal/infrastructure/moebooru"
 	"github.com/sukanemoero/booeluo/internal/infrastructure/postgres"
 	"github.com/sukanemoero/booeluo/internal/infrastructure/staging"
+	"github.com/sukanemoero/booeluo/internal/modules/aiwire"
 	"github.com/sukanemoero/booeluo/internal/modules/api"
-    "github.com/sukanemoero/booeluo/internal/modules/aiwire"
 	"github.com/sukanemoero/booeluo/internal/modules/cleanup"
 	"github.com/sukanemoero/booeluo/internal/modules/s5wire"
 	"github.com/sukanemoero/booeluo/internal/runtime/health"
@@ -125,14 +125,14 @@ func run(args []string) int {
 			fmt.Fprintln(os.Stderr, "api: invalid combination of AI import flags")
 			return 2
 		}
-		if err := runLegacyImport(sigCtx,cfg,*aiImport,*aiImportReview,os.Stdout); err != nil {
-			fmt.Fprintln(os.Stderr,"ai-import:",err)
+		if err := runLegacyImport(sigCtx, cfg, *aiImport, *aiImportReview, os.Stdout); err != nil {
+			fmt.Fprintln(os.Stderr, "ai-import:", err)
 			return 1
 		}
 		return 0
 	}
 	if *aiImportReview != "" {
-		fmt.Fprintln(os.Stderr,"api: -ai-import-review requires -ai-import=draft or apply")
+		fmt.Fprintln(os.Stderr, "api: -ai-import-review requires -ai-import=draft or apply")
 		return 2
 	}
 	if *printConfig {
@@ -206,6 +206,7 @@ func options(a config.APIConfig, log *slog.Logger) api.Options {
 	}
 	formats, _ := a.Uploads.Formats() // validated by config.Load
 	return api.Options{
+		RateLimitRPM: a.RateLimitRPM,
 		Uploads: api.UploadOptions{Enabled: a.Uploads.Enabled, MaxBytes: a.Uploads.MaxBytes, MaxPixels: a.Uploads.MaxPixels,
 			AllowedFormats: formats, DefaultPlan: a.Uploads.Plan(),
 			MaxBytesPerPrincipal: a.Uploads.PrincipalMaxBytes(), MaxFilesPerPrincipal: a.Uploads.PrincipalMaxFiles()},
@@ -306,28 +307,40 @@ func serve(ctx context.Context, cfg *config.Config, log *slog.Logger) (err error
 		Security: postgres.NewSecurityStore(pool),
 	}
 	management := cfg.API.AIManagement
-	if cfg.Providers.Managed.Enabled { management = cfg.Providers.Managed.APIAIManagementConfig }
+	if cfg.Providers.Managed.Enabled {
+		management = cfg.Providers.Managed.APIAIManagementConfig
+	}
 	drafts, credentials, aiTests, aiConfigurations, err := aiManagementServices(management, pool, cfg.ProvidersEnabled(), log)
 	stores.AIDrafts, stores.AICredentials = drafts, credentials
-	if aiConfigurations != nil { stores.AIConfigurations = aiConfigurations }
-	if aiTests != nil { stores.AITests = aiTests }
+	if aiConfigurations != nil {
+		stores.AIConfigurations = aiConfigurations
+	}
+	if aiTests != nil {
+		stores.AITests = aiTests
+	}
 	if err != nil {
 		return err
 	}
-	managed,err:=aiwire.OpenManaged(cfg.Providers,pool,log)
-    if err!=nil{return err}
-    if managed!=nil{
-        defer managed.Close()
-        opts.ManagedPlan=managed.ResolvePlan
-        opts.AI=&aiwire.ManagedStatus{Runtime:managed,Pool:pool}
-        if aiConfigurations!=nil{aiConfigurations.EnablePublication(true)}
-    }else if cfg.Providers.Managed.Enabled{
-        opts.ManagedPlan=func(ctx context.Context,version,principal,batch string)(jobs.Plan,error){
-            return jobs.PlanWithBindings(version,jobs.SemanticBindings{})
-        }
-    }
-    if cfg.Providers.Managed.Enabled&&cfg.API.Uploads.DefaultPlan==""{opts.Uploads.DefaultPlan=jobs.P1StorageMetadataPlanVersion}
-    knowledge, err := knowledgeService(ctx, cfg, pool, log, managed)
+	managed, err := aiwire.OpenManaged(cfg.Providers, pool, log)
+	if err != nil {
+		return err
+	}
+	if managed != nil {
+		defer managed.Close()
+		opts.ManagedPlan = managed.ResolvePlan
+		opts.AI = &aiwire.ManagedStatus{Runtime: managed, Pool: pool}
+		if aiConfigurations != nil {
+			aiConfigurations.EnablePublication(true)
+		}
+	} else if cfg.Providers.Managed.Enabled {
+		opts.ManagedPlan = func(ctx context.Context, version, principal, batch string) (jobs.Plan, error) {
+			return jobs.PlanWithBindings(version, jobs.SemanticBindings{})
+		}
+	}
+	if cfg.Providers.Managed.Enabled && cfg.API.Uploads.DefaultPlan == "" {
+		opts.Uploads.DefaultPlan = jobs.P1StorageMetadataPlanVersion
+	}
+	knowledge, err := knowledgeService(ctx, cfg, pool, log, managed)
 	if err != nil {
 		return err
 	}
@@ -371,7 +384,9 @@ func serve(ctx context.Context, cfg *config.Config, log *slog.Logger) (err error
 	}
 	defer closeWeb()
 	tasks := []lifecycle.Task{}
-	if aiTests != nil { tasks = append(tasks, lifecycle.Task{Name: "ai-management-tests", Run: aiTests.Run}) }
+	if aiTests != nil {
+		tasks = append(tasks, lifecycle.Task{Name: "ai-management-tests", Run: aiTests.Run})
+	}
 	if up := cfg.API.Uploads; up.Enabled {
 		st, err := staging.Open(up.StagingRoot, up.QuotaBytes)
 		if err != nil {
@@ -430,9 +445,9 @@ func serve(ctx context.Context, cfg *config.Config, log *slog.Logger) (err error
 		return err
 	}
 	tasks = append(tasks, lifecycle.Task{Name: "heartbeat", Run: hb.Run})
-    if managed!=nil{
-        tasks=append(tasks,lifecycle.Task{Name:"managed-observation",Run:managed.Observe(string(cfg.Role),instanceID)},lifecycle.Task{Name:"managed-client-maintenance",Run:managed.RunMaintenance})
-    }
+	if managed != nil {
+		tasks = append(tasks, lifecycle.Task{Name: "managed-observation", Run: managed.Observe(string(cfg.Role), instanceID)}, lifecycle.Task{Name: "managed-client-maintenance", Run: managed.RunMaintenance})
+	}
 
 	running = true
 	tasks = append(tasks, lifecycle.Task{Name: "http", Run: func(taskCtx context.Context) error {

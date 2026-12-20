@@ -93,13 +93,32 @@ The role health listeners of coordinator, outbox, worker-embedding, worker-inges
 
 ### Transport and TLS
 
-TLS is off by default, because the default deployment keeps all traffic on one host: the API is published on `127.0.0.1`, and PostgreSQL and NATS talk to the roles over the Compose network. It can be enabled separately:
+TLS is off by default at the existing trusted-local boundary: Caddy publishes the API on `127.0.0.1`, and PostgreSQL and NATS talk to the roles over the Compose network. It can be enabled separately:
 
-- **API listener:** `api.tls` certificate and key (file, directory or inline); TLS 1.2 minimum.
+- **Backend ingress:** the official pinned Caddy image always owns the application endpoint. Root `.env` explicitly enables internal-CA TLS and optional mandatory client authentication. No API port, admin port, redirect port or QUIC port is separately published. Native `api.tls` is retained only for non-ingress deployments; standard Compose rejects it. See [transport operations](operations.md#backend-http-tls-and-mtls).
 - **PostgreSQL:** `postgres.sslmode` with libpq semantics (`verify-full` checks the chain and host name, `verify-ca` the chain only); CA, client certificate and key from files, a directory or inline PEM; every TLS connection requires TLS 1.2 or later (`disable` and the plaintext fallback of `allow`/`prefer` are not encrypted at all).
 - **NATS:** a `tls://` URL with CA and optional client certificate; TLS 1.2 minimum. TLS settings with a `nats://` URL are rejected at load.
 
 PostgreSQL `verify-full` and NATS `tls://` were exercised against real servers with the right and the wrong CA and host name. Client certificates (mTLS) are implemented but were not tested against real servers.
+
+### API admission limits
+
+The Go API, not a Caddy plugin, applies bounded in-memory token buckets after
+checking credentials and before handlers. Only configured principal names index
+state; raw tokens, arbitrary identities, paths and forwarding headers do not.
+Bearer and cookie sessions share the principal's budget, while media and SSE
+admission are isolated from general API traffic. Invalid/anonymous requests use
+one shared bounded bucket. Existing upload limits, auth/CSRF/ownership checks and
+SSE connection limits remain mandatory. `429` uses the normal safe JSON envelope
+and `Retry-After`. No spoofed `X-Forwarded-For` value selects a quota.
+
+These process-local counters are not a distributed security quota or DDoS
+protection. Multiple API processes would each have their own limits. Shared
+frontend tokens also represent shared principals. Full user identity and a
+Valkey-backed limiter are future work; neither dependency is introduced now.
+Caddy's TLS key exchange defaults do not establish post-quantum authentication
+or prove that a particular connection negotiated PQC. mTLS service identity is
+not a replacement for API authorization.
 
 ### Data protection
 

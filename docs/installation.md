@@ -8,7 +8,14 @@ Install and configure booeluo with Docker or Podman. This `dev` guide covers the
 - One of: Docker with Docker Compose v2.20.2+ and Buildx; Podman with Docker Compose v2.20.2+ as its external provider; or local rootless Podman with native `podman-compose` v1.6.0+ and Python 3 (PyYAML and python-dotenv available to `python3`). The native adapter is a development compatibility candidate; see [Acceptance](acceptance.md#native-compose-provider-compatibility) for evidence.
 - Git, GNU Make, Bash 4+, curl, jq, OpenSSL, GNU coreutils, util-linux (`flock`) and vi. The API examples in [Getting Started](started.md) additionally use file; use curl 7.76 or later for `--fail-with-body`. The lifecycle commands use jq to inspect the effective Compose model without printing it.
 
-PostgreSQL, NATS JetStream and Moebooru are provided by the container stack. A separate database installation, Go and frontend build tools are not required for this guide. Python is required only for the native Podman Compose adapter (and developer tests).
+Caddy, PostgreSQL, NATS JetStream and Moebooru are provided by the container stack. A separate database installation, Go and frontend build tools are not required for this guide. Python is required only for the native Podman Compose adapter (and developer tests).
+
+The default API URL remains `http://127.0.0.1:8080`. A standard Caddy container now
+owns that port; the Go API is private. TLS is optional and needs no application
+rebuild variant. For TLS/mTLS settings and the existing sync procedure, see
+[Backend HTTP, TLS and mTLS](operations.md#backend-http-tls-and-mtls). Preserve all
+existing library volumes; Caddy PKI volumes must be backed up too. Do not combine
+the default ingress with old native API TLS overrides or a published Go API port.
 
 ## 2. Download
 

@@ -18,7 +18,7 @@ BK_ONESHOT_SERVICES="migrate db-provision moebooru-setup moebooru-provision"
 # database do not change while they are copied).
 BK_BOORU_SERVICES="moebooru"
 # The only writer of new uploads and of the staging volume (stopped first).
-BK_INGRESS_SERVICES="api"
+BK_INGRESS_SERVICES="ingress api"
 # Volumes that are NOT copied as files: database server data (dumped
 # logically instead) and broker state (reconstructed, see README.md).
 BK_SKIP_VOLUMES="postgres-data postgres-booru-data nats-data"
@@ -63,7 +63,7 @@ project_volumes() {
 			native="$("$ENGINE" volume inspect --format '{{index .Labels "io.podman.compose.project"}}' "$n")" || return 1
 			[[ $native == "$1" && $n == "$1"_* ]] || die "volume $n has no verified Compose volume key"
 			key=${n#"$1"_}
-			in_list "$key" "postgres-data postgres-booru-data nats-data staging artifacts clamav-db moebooru-data" ||
+			in_list "$key" "postgres-data postgres-booru-data nats-data staging artifacts clamav-db moebooru-data caddy-data caddy-config" ||
 				die "unrecognized native volume $n; review backup topology"
 		fi
 		printf '%s\t%s\n' "$n" "$key"

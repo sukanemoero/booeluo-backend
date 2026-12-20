@@ -312,7 +312,7 @@ declare -A PORT_OF=()
 # every mapping for a relevant target; never interpret unknown shapes as
 # "not published", or overlook a second mapping to a non-loopback address.
 declare -A SEEN_PORT=()
-for pair in postgres:5432 postgres-booru:5432 nats:4222 api:8080; do
+for pair in postgres:5432 postgres-booru:5432 nats:4222 api:8080 ingress:8080; do
 	svc="${pair%%:*}"; tp="${pair#*:}"
 	nonnull "$(model_get "services.$svc.image")" || continue
 	ports="$(jq -r --arg svc "$svc" --arg target "$tp" '

@@ -93,6 +93,7 @@ help:
 	  '  make sync CHECK=1                            review runtime image pins and update plan' \
 	  '  make sync SYNC_CONFIRM=1                     pull pinned images, rebuild, restart and migrate' \
 	  '  make status / logs SERVICE=api / verify      status, logs, dependency probes' \
+	  '  make tls-status / tls-export                 inspect ingress or export public CA only' \
 	  '  make ai-up / ai-down / ai-status             AI-only lifecycle' \
 	  '  make ai-up INIT_KEY=1                        first enable on installed library' \
 	  '  IMPORT_AI=auto|0|1                           auto on install/ai-up; skip or require first import' \

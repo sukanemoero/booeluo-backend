@@ -5,7 +5,7 @@ set -euo pipefail
 [[ $# -ge 5 && $4 == -- ]] || { echo 'invalid lifecycle control invocation' >&2; exit 2; }
 action=$1 service=$2 ai_enabled=$3; shift 4
 cmd=("$@")
-allowed() { case "$1" in postgres|postgres-booru|nats|moebooru|api|coordinator|outbox|clamav|worker-embedding|worker-ingestion|worker-metadata|worker-attributes|worker-vision) return 0;; *) return 1;; esac; }
+allowed() { case "$1" in postgres|postgres-booru|nats|moebooru|ingress|api|coordinator|outbox|clamav|worker-embedding|worker-ingestion|worker-metadata|worker-attributes|worker-vision) return 0;; *) return 1;; esac; }
 case "$action" in start|stop|restart|plan-start|plan-stop|plan-restart) ;; *) exit 2;; esac
 case "$ai_enabled" in true|false) ;; *) echo "Invalid AI enablement" >&2; exit 2;; esac
 if [[ $ai_enabled == false && $action != *stop && ( $service == worker-attributes || $service == worker-vision ) ]]; then

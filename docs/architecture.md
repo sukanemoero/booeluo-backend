@@ -28,7 +28,8 @@ This document describes how booeluo processes a job: which component owns what, 
 
 ```mermaid
 flowchart TD
-  C[HTTP client] --> A[api]
+  C[HTTP client] --> IN[ingress: Caddy]
+  IN --> A[api]
   A --> P[(PostgreSQL / pgvector)]
   A --> S[(staging volume)]
   D[coordinator] <--> P
@@ -64,6 +65,39 @@ The repository is one Go module with one binary per role. Each role runs as its 
 Every long-running role exposes liveness and role-aware readiness for its container health check (`<role> -healthcheck`): the api on its own listener, the others on a loopback-only listener (`health.listen_address`). The checks share one small contract, `internal/core/health` (a `Checker` returns a status and a fixed code; an aggregator runs a role's checkers concurrently with timeouts, caches the result for a second and logs transitions); each checker lives next to the adapter it checks (PostgreSQL, JetStream, staging, input directories), and a new dependency is one more checker. See [operations.md](operations.md#health-and-metrics).
 
 The coordinator decides, workers execute, and the outbox publishes. Workers never call each other and never schedule downstream work themselves; a handler only returns a result for its own step.
+
+## Backend ingress and admission
+
+The standard backend Compose topology always includes `ingress`, an official,
+digest-pinned Caddy image. It owns the existing loopback API host port (8080 by
+default); `api` is a private HTTP upstream without a published port. The initial
+transport is HTTP. The same service can terminate TLS or enforce mTLS using root
+`.env` settings, without changing the Go worker topology or requiring a custom
+Caddy build. PostgreSQL/NATS operator ports and the optional native Booru
+operator interface retain their existing loopback restrictions; "one endpoint"
+means one frontend-facing backend API origin, not a general-purpose TCP proxy.
+
+TLS terminates at Caddy, not at PostgreSQL, NATS or the AI provider. Those clients
+retain their own native security configuration. There is no transparent downgrade
+on certificate failure and no extra public Caddy admin/redirect/QUIC port.
+`api.plain_http_only` is set by standard Compose to reject accidental native API
+TLS underneath an HTTP upstream. Native API TLS remains available outside this
+ingress deployment. The frontend repository, its connection generations, token
+vault and proposed outbound Caddy proxy are not changed by this backend feature.
+
+API admission is a small middleware backed by `internal/modules/ratelimit`, a
+standard-library token bucket. The API allocates fixed buckets only for configured
+principals: bearer and cookie authentication for the same principal share budgets.
+General API, media, and SSE establishment each have a separate bucket; ongoing SSE
+frames are not new admissions. Anonymous traffic uses one bounded shared bucket,
+not an attacker-expandable map. Health probes and authenticated metrics keep their
+existing independent behavior. The limiter runs before the route handler and
+returns the existing JSON error envelope, `429`, and a bounded `Retry-After`.
+
+This preserves Fishbone composition and independent Go roles. In-memory counters
+reset on API restart and are per process, not a distributed global quota. Valkey,
+full Identity/RBAC, automatic client enrollment, and a generic plugin framework
+remain deferred. AI provider budgets and durable jobs remain PostgreSQL-owned.
 
 ## Data ownership
 

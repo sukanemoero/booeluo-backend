@@ -326,6 +326,8 @@ func applyEnv(cfg *Config, lookup func(string) (string, bool)) error {
 		{"WORKER_STAGING_ROOT", str(&cfg.Worker.StagingRoot)},
 		{"WORKER_MAX_INPUT_BYTES", integer64(&cfg.Worker.MaxInputBytes)},
 		{"API_LISTEN_ADDRESS", str(&cfg.API.ListenAddress)},
+		{"API_PLAIN_HTTP_ONLY", boolean(&cfg.API.PlainHTTPOnly)},
+		{"API_RATE_LIMIT_RPM", integer(&cfg.API.RateLimitRPM)},
 		{"API_TLS_CERT_FILE", str(&cfg.API.TLS.CertFile)},
 		{"API_TLS_KEY_FILE", str(&cfg.API.TLS.KeyFile)},
 		{"API_TLS_DIR", str(&cfg.API.TLS.Dir)},
@@ -373,8 +375,15 @@ func applyEnv(cfg *Config, lookup func(string) (string, bool)) error {
 			cfg.Providers.Enabled = &b
 			return nil
 		}},
-		envBinding{"PROVIDERS_MANAGED_ENABLED",func(v string)error{b,err:=strconv.ParseBool(v);if err!=nil{return errors.New("must be true or false")};cfg.Providers.Managed.Enabled=b;return nil}},
-		envBinding{"PROVIDERS_MANAGED_CREDENTIAL_KEY_FILE",str(&cfg.Providers.Managed.CredentialKeyFile)},
+		envBinding{"PROVIDERS_MANAGED_ENABLED", func(v string) error {
+			b, err := strconv.ParseBool(v)
+			if err != nil {
+				return errors.New("must be true or false")
+			}
+			cfg.Providers.Managed.Enabled = b
+			return nil
+		}},
+		envBinding{"PROVIDERS_MANAGED_CREDENTIAL_KEY_FILE", str(&cfg.Providers.Managed.CredentialKeyFile)},
 		envBinding{"PROVIDERS_CONFIG_FILE", func(v string) error { cfg.Providers.ConfigFile = v; return nil }},
 		envBinding{"PROVIDERS_SECRETS_DIR", func(v string) error { cfg.Providers.SecretsDir = v; return nil }},
 		envBinding{"PROVIDERS_ARTIFACT_ROOT", func(v string) error { cfg.Providers.ArtifactRoot = v; return nil }},

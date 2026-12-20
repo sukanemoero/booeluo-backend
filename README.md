@@ -55,6 +55,16 @@ For the upgrade procedure and writeback controls, see [Automatic tag writeback](
 
 The Makefile separates `CONTAINER_ENGINE` (docker or podman) from `COMPOSE_PROVIDER` (auto, docker-compose or podman-compose). Docker/Docker Compose and Podman/Docker Compose retain the existing path; Podman/podman-compose 1.6.0+ uses the new local-library compatibility adapter (development candidate). All three pairs use the same `make install`, `make up`, `make down`, `make status`, `make verify` and `make sync` interface. See the three-pair CI matrix and actual recorded acceptance before relying on native support for production data. The earlier release-baseline deployment compatibility check passed on Docker but failed rootless Podman bootstrap rerun/container-identity assertions for both database layouts. These historical results do not establish acceptance of the current `dev` head. See [Installation](docs/installation.md), [SELinux and recovery](docs/operations.md#selinux), and [Acceptance](docs/acceptance.md).
 
+## Backend transport
+
+The standard stack keeps the existing HTTP API URL but places it behind an
+always-on, official Caddy container. HTTPS and mandatory mTLS are optional root
+`.env` settings, applied through the existing guarded `make sync` lifecycle.
+`make tls-status` and `make tls-export` inspect the active transport and export
+public trust information only. See [Operations](docs/operations.md#backend-http-tls-and-mtls).
+Go API admission limits are process-local; this does not add Valkey, a complete
+account system, a Caddy plugin or a second workflow engine.
+
 ## Branches
 
 - `main`: Reviewed alpha release baseline (`v0.1.0-alpha.1`); use for release-baseline evaluation with its own documentation.

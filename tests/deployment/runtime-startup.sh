@@ -29,9 +29,10 @@ set -eu
 # operation log below for the original mutation/order assertions.
 case "$1" in version|info) exit 0;; volume) [[ "$2" == inspect ]]; exit;; esac
 case " $* " in
+  *" ps -q ingress "*) exit 0;;
   *" ps -a --format json clamav "*) printf '%s\n' "${FAKE_CLAMAV_JSON:-[]}"; exit 0;;
   *" version "*|*" config --quiet "*|*" ps -a "*) exit 0;;
-  *" config --format json "*) printf '%s\n' '{"name":"booeluo-runtime-unit","services":{},"volumes":{"staging":{"name":"booeluo-runtime-unit_staging"},"moebooru-data":{"name":"booeluo-runtime-unit_moebooru-data"}}}'; exit 0;;
+  *" config --format json "*) printf '%s\n' '{"name":"booeluo-runtime-unit","services":{"api":{"environment":{"BOOELUO_API_PLAIN_HTTP_ONLY":"true"}},"ingress":{"environment":{"BOOELUO_INGRESS_TLS":"false"},"ports":[{"target":8080,"published":"8080","host_ip":"127.0.0.1","protocol":"tcp"}]}},"volumes":{"staging":{"name":"booeluo-runtime-unit_staging"},"moebooru-data":{"name":"booeluo-runtime-unit_moebooru-data"}}}'; exit 0;;
   *" up --help "*) printf '%s\n' '  --wait   Wait' '  --wait-timeout int'; exit 0;;
 esac
 printf '%s profiles=%s\n' "$*" "${COMPOSE_PROFILES:-}" >> "$FAKE_LOG"

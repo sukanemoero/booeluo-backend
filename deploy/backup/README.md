@@ -32,6 +32,7 @@ unit is the whole installation at one quiesced point:
 | Other non-template databases on those servers (e.g. the empty maintenance database `booru_admin`) | same | dumped too (generic), so nothing on a bundled server is silently skipped; only `postgres` is excluded |
 | Moebooru originals (`data/image/…`, previews, `work/`) | volume `moebooru-data` | tar of the volume (numeric owners, permissions, ACLs, xattrs) + sorted sha256 list of every file |
 | Retained staging files (unstored, pending, uncertain, unresolved, transformed originals) | volume `staging` | the same; the only copy of an upload until Moebooru holds a verified one |
+| Caddy PKI and state (`caddy-data`, `caddy-config`) | project volumes | tar after stopping ingress; includes private CA/server keys: encrypt and restrict the backup, restore the original authority, and verify its public fingerprint |
 | Any other named volume of the project (added later) | — | the same (every project volume except the three below) |
 | JetStream (`nats-data`) | volume `nats-data` | **not backed up** (below) |
 | PostgreSQL server data directories (`postgres-data`, `postgres-booru-data`) | volumes | not copied as files: the logical dumps replace them |

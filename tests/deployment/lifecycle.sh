@@ -6,6 +6,7 @@ work=$(mktemp -d "${TMPDIR:-/tmp}/booeluo-lifecycle-unit.XXXXXX")
 trap 'rm -rf -- "$work"' EXIT
 cd "$work"
 mkdir deploy secrets
+cp -R "$root/deploy/caddy" deploy/caddy
 cp "$root/deploy/lifecycle.mk" "$root/deploy/lifecycle-guard.sh" "$root/deploy/secret-files.sh" "$root/deploy/deployment-check.mk" "$root/deploy/deployment-check.sh" "$root/deploy/lifecycle-control.sh" "$root/deploy/compose-model.sh" "$root/deploy/sync-images.sh" "$root/deploy/ai-managed-key-check.sh" "$root/deploy/install-lifecycle.sh" deploy/
 cp "$root/go.mod" "$root/go.sum" "$root/Dockerfile" .
 chmod 700 secrets
@@ -24,6 +25,10 @@ esac
 printf 'engine %s\n' "$*" >> "$FAKE_LOG"
 case "$*" in
   'compose config --format json') cat "$FAKE_MODEL" ;;
+  'compose ps -q ingress') exit 0 ;;
+  'compose exec -T ingress cat /run/caddy/transport') printf 'http\n\n' ;;
+  'compose port ingress 8080') printf '127.0.0.1:8080\n' ;;
+  'compose exec -T ingress wget -q -O /dev/null http://127.0.0.1:2019/config/') exit 0 ;;
   'volume ls --format {{.Name}}') printf '%s' "${FAKE_VOLUME_NAMES:-}" ;;
   'volume inspect '*) [[ "${FAKE_MISSING_VOLUME:-}" != "$3" ]] ;;
   'ps -a -q --filter '*|'volume ls -q --filter '*|'network ls -q --filter '*) [[ "${FAKE_INSPECT_ERROR:-0}" == 0 ]] || exit 125; printf '%s' "${FAKE_RESOURCES:-}" ;;
@@ -68,6 +73,8 @@ jq -n --arg root "$PWD" '{name:"booeluo-lifecycle-unit", services:{"moebooru-pro
 pin=$(printf 'a%.0s' {1..64})
 jq --arg pin "$pin" '.services += {
   clamav:{image:("docker.io/clamav/clamav@sha256:"+$pin)},
+  ingress:{image:("docker.io/library/caddy@sha256:"+$pin),environment:{BOOELUO_INGRESS_TLS:"false"},ports:[{target:8080,published:"8080",host_ip:"127.0.0.1",protocol:"tcp"}]},
+  api:{image:"api",ports:[],environment:{BOOELUO_API_PLAIN_HTTP_ONLY:"true"}},
   postgres:{image:("docker.io/pgvector/pgvector@sha256:"+$pin)},
   "postgres-booru":{image:("docker.io/pgvector/pgvector@sha256:"+$pin)},
   nats:{image:("docker.io/library/nats@sha256:"+$pin)}}' "$FAKE_MODEL" >model-with-pins
@@ -211,7 +218,7 @@ ok sync SYNC_CONFIRM=1
 seq_targets 'bootstrap-check booru-image bootstrap-check booru-image-check core-up booru-up ingestion-up metadata-up'
 # All pulls and builds finish before downtime, and no new migration runs until
 # all old roles have stopped.
-[[ $(grep -c '^engine pull ' log) == 3 ]] || fail 'expected three unique bundled image pulls'
+[[ $(grep -c '^engine pull ' log) == 4 ]] || fail 'expected four unique bundled image pulls'
 grep -q '^engine pull docker.io/clamav/clamav@sha256:' log || fail 'scanner image not pulled'
 pull_line=$(grep -n '^engine pull ' log | tail -n1 | cut -d: -f1)
 build_line=$(grep -n '^engine compose build ' log | cut -d: -f1)

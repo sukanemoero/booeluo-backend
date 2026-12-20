@@ -6,7 +6,7 @@ fail() { printf 'sync images: %s\n' "$*" >&2; exit 1; }
 [[ $# -ge 5 && $4 == -- ]] || fail 'usage: sync-images.sh plan|pull ENGINE PROFILES -- COMPOSE ...'
 mode=$1 engine=$2 profiles=$3; shift 4
 case "$mode" in plan|pull) ;; *) fail 'invalid mode';; esac
-services=(clamav)
+services=(clamav ingress)
 case ",$profiles," in *,bundled,*|*,bundled-postgres,*) services+=(postgres);; esac
 case ",$profiles," in *,bundled-postgres-booru,*) services+=(postgres-booru);; esac
 case ",$profiles," in *,bundled,*|*,bundled-nats,*) services+=(nats);; esac

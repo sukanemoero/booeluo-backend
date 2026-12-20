@@ -32,5 +32,5 @@ Vite reports the bundled packages, including React, React DOM, TanStack Query an
 
 ## Deployment components
 
-PostgreSQL, pgvector, NATS Server and ClamAV run as separate services. ClamAV uses GPL-2.0. Preserve the notices and satisfy the applicable source distribution requirements if you redistribute those images.
+Caddy (Apache-2.0), PostgreSQL, pgvector, NATS Server and ClamAV run as separate services. Caddy is consumed as the unmodified digest-pinned upstream image; no custom module is built. ClamAV uses GPL-2.0. Preserve the notices and satisfy the applicable source distribution requirements if you redistribute those images.
 The Go module list does not cover operating system packages, CA certificates, Ruby gems or upstream Moebooru assets. Retain upstream materials and review the actual images when distributing them.

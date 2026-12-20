@@ -478,6 +478,86 @@ Role images are built from the shared [Dockerfile](../Dockerfile), selected with
 
 Compose always tags them explicitly as `localhost/booeluo/processing-<role>:${BOOELUO_IMAGE_TAG:-0.1.0-p0}`; `latest` is never used. The default tag has not changed since P0: when you update a checkout, build the new version under a new `BOOELUO_IMAGE_TAG` so that the images of the previous version stay available for a rollback ([Upgrading from P0](#upgrading-from-p0)). Third-party images (pgvector, NATS, the Go build image) are pinned by version tag and digest. No credentials are baked into an image.
 
+## Backend HTTP, TLS and mTLS
+
+Caddy is always present in standard backend Compose. Unchanged installations
+continue to use `http://127.0.0.1:8080`; Caddy now owns that published port and
+forwards to the private Go API. HTTP is intended for the existing trusted local
+boundary, not public transport for bearer tokens. No extra Caddy build, plugin,
+Valkey service or identity service is required.
+
+To enable HTTPS, edit the repository-root `.env` (use a hostname that the frontend
+can resolve to the backend):
+
+```dotenv
+BOOELUO_INGRESS_TLS=true
+BOOELUO_INGRESS_SERVER_NAME=backend.home.arpa
+```
+
+For mandatory mTLS also set the **host path** of an existing public client CA
+bundle. Relative paths are based on `deploy/`, not the repository root:
+
+```dotenv
+BOOELUO_INGRESS_CLIENT_CA_FILE=./secrets/tls/client-ca.pem
+```
+
+Provision the frontend's client certificate/key with the owner of that CA before
+cutover. This command does not issue a client identity, export a private key,
+change the frontend, or replace the API bearer token. The backend requires a
+valid client-auth certificate; a normal HTTPS client cannot bypass it.
+
+After a verified backup and the existing drain/review procedure, use the same
+whole-library lifecycle:
+
+```bash
+make sync CHECK=1
+make sync SYNC_CONFIRM=1
+make tls-status
+make tls-export > backend-connection.json
+```
+
+`sync` validates the effective Compose model, CA input and running ingress
+transition before pulling/building/stopping services. It retains its existing
+whole-library downtime, migration and restart semantics: **this is not a new
+lightweight or zero-downtime sync path**. `make up`/`make redeploy` use the same
+settings. CHECK never issues certificates or changes containers. Initial HTTPS
+startup creates Caddy's CA only inside its persistent storage. Invalid settings
+must be fixed, not bypassed with `insecure_skip_verify` or an extra API port.
+
+`tls-status` reports the active mode/endpoint, configuration readiness and public
+root CA metadata; it is not a successful external TLS/mTLS or PQC probe.
+`tls-export` emits JSON containing the endpoint, mode and public server CA plus
+fingerprint (no API token, private CA key, server key or client key). Verify the
+fingerprint through a trusted channel and apply the URL/CA in the frontend's
+existing connection settings. Automatic bundle import and frontend mTLS/outbound
+proxy changes are separate work, not supplied by this backend command. A wildcard
+bind is not a usable client hostname; set an actual server name before exporting.
+
+Caddy renews its managed server certificates; preserve `caddy-data` and
+`caddy-config` through rebuilds. Do not run `down -v` or regenerate a lost CA.
+Backups now include Caddy's PKI volume and therefore contain private signing
+material: protect/encrypt them and restore the original authority before serving
+an existing trusted deployment. A surviving policy marker refuses partial CA
+loss. Deleting/replacing the entire volume also destroys that marker; recovery
+must restore the backup and check the saved fingerprint, not accept a fresh root.
+The frontend must never automatically trust a replacement root.
+
+Replacing the client CA bundle requires sync/recreation. Planned trust rotation
+uses old+new public CAs during a controlled overlap, client updates, then removal
+of old trust. Per-client revocation/enrollment automation is not implemented.
+To deliberately weaken mTLS to TLS, or TLS to HTTP, set the desired `.env` values
+and pass `TLS_DOWNGRADE_CONFIRM=1` **only on that invocation**, including CHECK and
+apply. A running ingress is checked before downtime; a stopped ingress is checked
+again against its persistent policy at startup. No automatic downgrade occurs on
+startup failure. Do not persist the acknowledgement in `.env`.
+
+API rate limiting is independent of TLS. The default is 600 RPM with a burst of
+60, separately per principal/class. `429` includes `Retry-After`; it does not
+cancel durable work. For uncertain uploads, reconcile the existing receipt/key
+before retrying. Limits are in memory per API process and reset on restart;
+provider quotas, upload byte/concurrency caps and SSE connection caps remain
+separate. Valkey and complete Identity/RBAC are deferred.
+
 ## TLS in Compose
 
 The overlay [deploy/compose.tls.yaml](../deploy/compose.tls.yaml) bind-mounts `BOOELUO_TLS_DIR` read-only at `/run/tls` in `api`, `migrate`, `coordinator`, `outbox`, `worker-embedding`, `worker-ingestion` and `worker-metadata` (the opt-in workers only when their profile is enabled; a Booru CA goes into `BOOELUO_BOORU_TLS_CA_FILE=/run/tls/...`). Reference the files by their `/run/tls/...` paths. The files, including private keys, must be readable by the container user 65532.
@@ -489,7 +569,7 @@ BOOELUO_NATS_URL=tls://nats.internal:4222 BOOELUO_NATS_TLS_CA_FILE=/run/tls/nats
   podman compose --env-file .env -f deploy/compose.yaml -f deploy/compose.tls.yaml up -d --build --wait
 ```
 
-Add `BOOELUO_API_TLS_CERT_FILE=/run/tls/api.pem BOOELUO_API_TLS_KEY_FILE=/run/tls/api.key` to serve the API over HTTPS. TLS is optional for the loopback API. The TLS settings themselves are described in [configuration.md](configuration.md#tls).
+The overlay is for role connections to PostgreSQL, NATS and Booru. Do not enable native `BOOELUO_API_TLS_*` in standard ingress Compose; it is deliberately rejected. Configure Caddy HTTPS above instead. Native API TLS remains a separate host-process/custom deployment capability. The connection TLS settings are described in [configuration.md](configuration.md#tls).
 
 **For the Makefile installation:** setting `BOOELUO_TLS_DIR` alone does not load `compose.tls.yaml`. Add only the required read-only mounts to the Git-ignored `deploy/compose.override.yaml`, which Make loads automatically. The shipped TLS overlay covers the listed base roles; it does not cover every optional role. For external PostgreSQL or NATS, ensure each connecting role can read its own CA and, if needed, client certificate/key. Include `worker-attributes` and `worker-vision` when their connections require those files. For an external PostgreSQL provisioning container, use a role-specific mount and the appropriate libpq settings; for example:
 
@@ -507,8 +587,8 @@ Set the PostgreSQL connection variables as described under [Provisioning](#provi
 
 Alternatives without the overlay:
 
-- **TLS directories** (`tls.crt`, `tls.key`, `ca.crt`; the layout of a `kubernetes.io/tls` Secret): mount each directory in `deploy/compose.override.yaml` and set `BOOELUO_POSTGRES_TLS_DIR`, `BOOELUO_NATS_TLS_DIR` or `BOOELUO_API_TLS_DIR` (see [compose.override.example.yaml](../deploy/compose.override.example.yaml)).
-- **Inline PEM** from the invoking environment (for example a CI secret store): `BOOELUO_POSTGRES_SSLROOTCERT_PEM`, `_SSLCERT_PEM`, `_SSLKEY_PEM`, `BOOELUO_NATS_TLS_CA`, `_CERT`, `_KEY`, `BOOELUO_API_TLS_CERT`, `_KEY` are passed through to the containers. Do not put them into `.env` or a committed file. Environment values are visible through `podman inspect` / `docker inspect`, `/proc/<pid>/environ` and the output of `compose config`; fine for CA certificates, but mount private keys as files or a TLS directory instead.
+- **TLS directories** (`tls.crt`, `tls.key`, `ca.crt`; the layout of a `kubernetes.io/tls` Secret): mount each directory in `deploy/compose.override.yaml` and set `BOOELUO_POSTGRES_TLS_DIR`, `BOOELUO_NATS_TLS_DIR` (see [compose.override.example.yaml](../deploy/compose.override.example.yaml)).
+- **Inline PEM** from the invoking environment (for example a CI secret store): `BOOELUO_POSTGRES_SSLROOTCERT_PEM`, `_SSLCERT_PEM`, `_SSLKEY_PEM`, `BOOELUO_NATS_TLS_CA`, `_CERT`, `_KEY` are passed through to the containers. Do not put them into `.env` or a committed file. Environment values are visible through `podman inspect` / `docker inspect`, `/proc/<pid>/environ` and the output of `compose config`; fine for CA certificates, but mount private keys as files or a TLS directory instead.
 
 A file setting always wins over a directory key, which wins over inline PEM; the role logs a warning naming the setting when more than one is configured.
 

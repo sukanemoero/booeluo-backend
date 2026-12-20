@@ -25,6 +25,9 @@ hash := \#
 # $(call dotenv,NAME): the last NAME=value of $(DOTENV_FILE) without trailing
 # blanks, an inline comment or surrounding quotes; empty when absent.
 dotenv = $(if $(wildcard $(DOTENV_FILE)),$(shell sed -n 's/^$(1)=//p' '$(DOTENV_FILE)' | tail -n 1 | sed -e 's/[[:space:]]*$$//' -e 's/[[:space:]][[:space:]]*$(hash).*$$//' -e 's/^"\(.*\)"$$/\1/' -e "s/^'\(.*\)'\$$/\1/"))
+ifneq ($(strip $(call dotenv,TLS_DOWNGRADE_CONFIRM)),)
+$(error TLS_DOWNGRADE_CONFIRM is invocation-local; remove it from $(DOTENV_FILE))
+endif
 # Resolve the deployment CLI once; explicit shell/command-line values keep
 # their existing precedence (including custom executable paths for tests).
 # Dotenv accepts literal docker or podman, with an unset/empty value using
@@ -221,6 +224,7 @@ test:
 # Host-only orchestration tests can run without a container engine or Go.
 .PHONY: test-deployment-unit test-deployment test-deployment-live test-deployment-stack deployment-prepare bootstrap-recover
 test-deployment-unit:
+	bash tests/deployment/ingress.sh
 	bash tests/deployment/container-engine.sh
 	bash tests/deployment/secret-files.sh
 	bash tests/deployment/ai-managed-key.sh

@@ -14,6 +14,40 @@ All booeluo binaries read one YAML file, given with `-config <file>` or the `BOO
 - [TLS](#tls)
 - [External services and Compose profiles](#external-services-and-compose-profiles)
 
+## Backend ingress settings
+
+These deployment settings belong in the repository-root `.env`; relative host
+paths resolve against `deploy/`. There is no `off|tls|mtls` mode enum. Caddy is
+always deployed. Secret contents never belong in dotenv.
+
+| Setting | Default | Meaning |
+|---|---|---|
+| `BOOELUO_INGRESS_TLS` | `false` | Explicit `true` enables HTTPS with the persistent Caddy internal CA. |
+| `BOOELUO_INGRESS_SERVER_NAME` | empty | One DNS name or IPv4 literal, without scheme, port or wildcard; required for TLS. IPv6 certificate names are not part of this interface yet. |
+| `BOOELUO_INGRESS_CLIENT_CA_FILE` | empty | Public PEM client CA bundle; when set, TLS is required and client certificates are mandatory. Missing, invalid or expired CA input is an error, never ordinary TLS. |
+| `BOOELUO_API_HOST_PORT` | `8080` | Existing host API port, now owned only by Caddy. |
+| `BOOELUO_INGRESS_BIND_ADDRESS` | `127.0.0.1` | Bind boundary; keep loopback unless deliberately configuring a protected remote deployment. |
+| `BOOELUO_API_RATE_LIMIT_RPM` / `api.rate_limit_rpm` | `600` | Token refill per minute, per configured principal and admission class; `0` explicitly disables this limiter, not authentication/upload/SSE guards; maximum 600000. |
+
+Rate-limit burst is derived as `max(1, min(120, rpm / 10))`; the default burst is
+60. General API, media and SSE establishment have separate buckets. Anonymous
+traffic has one global bucket with the same rate/burst. This is token-bucket
+admission, not an exact fixed-window request count or a bandwidth limit. A shared
+frontend service token is one principal, not a separate identity for each browser.
+
+Standard Compose reserves `BOOELUO_API_PLAIN_HTTP_ONLY=true` (application key
+`api.plain_http_only`) to reject native `api.tls` settings, including YAML and
+inline secrets. It defaults to false for native/non-ingress API deployments.
+Do not override it or publish `api.ports` to bypass ingress.
+
+Only the internal CA is automated in this iteration. Public ACME, externally
+provided server certificates and client-certificate issuance are not selected
+implicitly from hostname syntax. The runtime's Caddy/Go defaults permit hybrid
+post-quantum key exchange when the peer negotiates it; no PQC-only flag or
+post-quantum certificate-signature promise is introduced.
+
+See [Operations](operations.md#backend-http-tls-and-mtls) for apply/export/recovery.
+
 ## Where to change settings
 
 For the normal installation, copy the environment and application templates as described in [Installation](installation.md#3-create-local-configuration-files). Edit only the settings relevant to your deployment. Create a Compose override only for additional mounts or advanced settings. The optional browser templates and setup are documented in [UI development](ui-development.md#local-web-ui-step-by-step).
