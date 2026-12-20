@@ -639,6 +639,17 @@ class Native:
                 raise Refusal("unsupported native config option")
         elif cmd == "ps":
             self.ps()
+        elif cmd == "port":
+            require(len(self.args) == 2 and SERVICE_RE.fullmatch(self.args[0])
+                    and re.fullmatch(r"[0-9]{1,5}", self.args[1])
+                    and 1 <= int(self.args[1]) <= 65535, "expected port SERVICE TCP_PORT")
+            service, target = self.args
+            items = self.selected([service], running=True)
+            self.native_only(items)
+            require(len(items) == 1, "port requires one running service container")
+            container = items[0]["Id"]
+            require(ID_RE.fullmatch(container), "invalid container ID")
+            self.engine_call(["port", container, target + "/tcp"])
         elif cmd == "up":
             if self.args == ["--help"]:
                 print("  -d, --detach\n  --wait\n  --wait-timeout")

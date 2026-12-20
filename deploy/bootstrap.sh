@@ -306,7 +306,13 @@ case "$PG:$BOORU_HOST" in
 0:*) BOORU_LINE="$BOORU_HOST [$BOORU_SRC] (external)" ;;
 esac
 
-# Published loopback ports of the selected servers and the api.
+# Keep infrastructure and the API on loopback. A TLS ingress can also
+# publish on a specific private IPv4 address for LAN clients.
+is_private_ipv4() {
+	local octet='(25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])'
+	[[ $1 =~ ^(10\.$octet|172\.(1[6-9]|2[0-9]|3[01])|192\.168)\.$octet\.$octet$ ]]
+}
+ingress_tls="$(model_get services.ingress.environment.BOOELUO_INGRESS_TLS)"
 declare -A PORT_OF=()
 # Docker Compose JSON normalizes short and long port declarations. Inspect
 # every mapping for a relevant target; never interpret unknown shapes as
@@ -327,7 +333,14 @@ for pair in postgres:5432 postgres-booru:5432 nats:4222 api:8080 ingress:8080; d
 	PORT_OF[$svc]=""
 	while IFS= read -r hp; do
 		PORT_OF[$svc]="${PORT_OF[$svc]:+${PORT_OF[$svc]}, }$hp"
-		case "$hp" in 127.0.0.1:* | localhost:*) ;; *) refuse "$svc is published on '$hp', not on 127.0.0.1" ;; esac
+		case "$hp" in
+			127.0.0.1:* | localhost:*) ;;
+			*)
+				if [[ $svc != ingress || $ingress_tls != true ]] || ! is_private_ipv4 "${hp%:*}"; then
+					refuse "$svc is published on '$hp', not on 127.0.0.1 (only TLS ingress may bind a private IPv4 address)"
+				fi
+				;;
+		esac
 		[[ ${hp##*:} =~ ^[0-9]+$ ]] || refuse "$svc has an unsupported published port mapping '$hp'"
 		if [ -n "${SEEN_PORT[$hp]:-}" ]; then
 			refuse "$svc and ${SEEN_PORT[$hp]} would both publish $hp (set distinct BOOELUO_*_HOST_PORT values)"

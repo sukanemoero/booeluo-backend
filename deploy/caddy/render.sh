@@ -28,6 +28,13 @@ cat <<'CONFIG'
     persist_config off
     auto_https disable_redirects
     skip_install_trust
+CONFIG
+# IP clients normally omit SNI. Behind port forwarding, Caddy sees the
+# container's address, not the host IP on the certificate.
+if [ "$tls" = true ] && printf '%s\n' "$name" | grep -Eq '^[0-9]+(\.[0-9]+){3}$'; then
+    printf '    default_sni %s\n' "$name"
+fi
+cat <<'CONFIG'
     servers {
         protocols h1 h2
         timeouts {
