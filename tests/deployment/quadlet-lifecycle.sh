@@ -69,7 +69,7 @@ run_lc render "$out_native" >/dev/null
 [[ -f "$out_native/booeluo-backend-internal.network" ]]
 grep -qx 'Internal=true' "$out_native/booeluo-backend-internal.network"
 
-for role in api coordinator outbox worker-embedding worker-vision worker-attributes; do
+for role in api coordinator outbox worker-embedding worker-vision worker-attributes worker-ingestion worker-metadata; do
   f="$out_native/booeluo-backend-${role}.container"
   [[ -f "$f" ]] || { echo "FAIL: missing $f" >&2; exit 1; }
   grep -qx 'User=65532:65532' "$f"
@@ -86,6 +86,15 @@ done
 grep -qx 'PublishPort=127.0.0.1:18080:8080' "$out_native/booeluo-backend-api.container"
 ! grep -q '^PublishPort=' "$out_native/booeluo-backend-postgres.container"
 ! grep -q '^PublishPort=' "$out_native/booeluo-backend-nats.container"
+# PG18 volume mount and aligned NATS 2.15.3 digest.
+grep -qx 'Volume=booeluo-backend-postgres.volume:/var/lib/postgresql:Z' "$out_native/booeluo-backend-postgres.container"
+grep -q 'nats:2.15.3-alpine3.22@sha256:558394a23dd3c36f2d3a64b51865fd09908010e80a542cea5e75c2af543ed62a' "$out_native/booeluo-backend-nats.container"
+
+# Independent bundled Postgres / NATS split toggle.
+out_split="$work/render-split"
+BACKEND_BUNDLED_POSTGRES=false BACKEND_BUNDLED_NATS=true run_lc render "$out_split" >/dev/null
+[[ ! -f "$out_split/booeluo-backend-postgres.container" ]]
+[[ -f "$out_split/booeluo-backend-nats.container" ]]
 
 # 4. Explicit proxy mode renders explicit proxy env and rejects missing proxy URL.
 if BACKEND_TRANSPORT_MODE=explicit_proxy run_lc render "$work/bad-proxy" >/dev/null 2>&1; then

@@ -184,6 +184,14 @@ func (c *OpenBaoClient) ensureToken(ctx context.Context, forceRefresh bool) (sec
 	case http.StatusOK:
 	case http.StatusForbidden, http.StatusUnauthorized:
 		return secrets.Secret{}, fmt.Errorf("%w: openbao cert auth denied (HTTP %d)", federation.ErrSecretDenied, resp.StatusCode)
+	case http.StatusBadRequest:
+		lower := strings.ToLower(string(body))
+		if strings.Contains(lower, "invalid") || strings.Contains(lower, "denied") ||
+			strings.Contains(lower, "certificate") || strings.Contains(lower, "role") ||
+			strings.Contains(lower, "not authorized") || strings.Contains(lower, "matching") {
+			return secrets.Secret{}, fmt.Errorf("%w: openbao cert auth denied (HTTP 400)", federation.ErrSecretDenied)
+		}
+		return secrets.Secret{}, fmt.Errorf("%w: openbao cert auth HTTP 400", federation.ErrSecurityUnavailable)
 	default:
 		return secrets.Secret{}, fmt.Errorf("%w: openbao cert auth HTTP %d", federation.ErrSecurityUnavailable, resp.StatusCode)
 	}

@@ -12,11 +12,15 @@
 package coreclient
 
 import (
+	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"mime/multipart"
 	"net/http"
 	"strings"
 
@@ -215,14 +219,227 @@ func (c *Client) Readiness(ctx context.Context) error {
 	return nil
 }
 
-// UnsupportedMediaPublicationAdapter explicitly enforces the pinned Core
-// f73a7716 boundary: Core currently owns its guarded direct-upload pipeline
-// (POST /post/create.json) and does not accept Backend scan attestations or
-// separated service-delegated tag writeback.
+// UnsupportedMediaPublicationAdapter explicitly enforces the legacy pinned Core
+// boundary when Core v1.2 media endpoints are not enabled.
 type UnsupportedMediaPublicationAdapter struct{}
 
 func (UnsupportedMediaPublicationAdapter) ContractSupported() bool { return false }
 
 func (UnsupportedMediaPublicationAdapter) ReadOriginalDigest(context.Context, int64) (string, error) {
 	return "", errors.New("coreclient: separated media ingestion/publication peer contract is pending")
+}
+
+// OriginalMedia holds a SHA-256 verified original media response from Core v1.2.
+type OriginalMedia struct {
+	Bytes       []byte
+	SHA256      string
+	MD5         string
+	ContentType string
+	PostID      int64
+	PostStatus  string
+}
+
+// AdditiveTagRequest is the request payload for POST /core/v1/posts/:post_id/tags/additive.
+type AdditiveTagRequest struct {
+	IdempotencyKey    string         `json:"idempotency_key"`
+	ExpectedTagDigest string         `json:"expected_tag_digest,omitempty"`
+	AddTags           []string       `json:"add_tags"`
+	Provenance        map[string]any `json:"provenance,omitempty"`
+}
+
+// AdditiveTagResponse is the response payload from POST /core/v1/posts/:post_id/tags/additive.
+type AdditiveTagResponse struct {
+	PostID    int64    `json:"post_id"`
+	Tags      []string `json:"tags"`
+	Added     []string `json:"added"`
+	Skipped   []string `json:"skipped"`
+	TagDigest string   `json:"tag_digest"`
+	Revision  int      `json:"revision"`
+}
+
+// IngestionResponse is the response payload from POST /core/v1/ingestions.
+type IngestionResponse struct {
+	IngestionID string `json:"ingestion_id"`
+	PostID      int64  `json:"post_id"`
+	MD5         string `json:"md5"`
+	SHA256      string `json:"sha256"`
+	FileSize    int64  `json:"file_size"`
+	ContentType string `json:"content_type"`
+	Status      string `json:"status"`
+	PostStatus  string `json:"post_status"`
+	Revision    int    `json:"revision"`
+}
+
+// ErrTagConflict is returned when Core rejects an additive tag writeback due to
+// expected_tag_digest mismatch or idempotency conflict (HTTP 409).
+var ErrTagConflict = errors.New("coreclient: tag writeback conflict")
+
+// OpenOriginal fetches GET /core/v1/posts/:post_id/original with a Bearer core-api
+// token (scope core.library.read) and verifies the returned SHA-256 digest.
+func (c *Client) OpenOriginal(ctx context.Context, postID int64, bearerToken secrets.Secret, maxBytes int64) (OriginalMedia, error) {
+	if postID < 1 {
+		return OriginalMedia{}, errors.New("coreclient: post_id must be positive")
+	}
+	if bearerToken.Empty() {
+		return OriginalMedia{}, fmt.Errorf("%w: empty bearer token", federation.ErrUnauthorized)
+	}
+	if maxBytes <= 0 {
+		maxBytes = 16 << 20
+	}
+	endpoint := fmt.Sprintf("%s/core/v1/posts/%d/original", c.baseURL, postID)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
+	if err != nil {
+		return OriginalMedia{}, err
+	}
+	req.Header.Set("Authorization", "Bearer "+bearerToken.Reveal())
+
+	resp, err := c.client.Do(req)
+	if err != nil {
+		return OriginalMedia{}, fmt.Errorf("%w: core original read failed", federation.ErrCoreUnavailable)
+	}
+	defer resp.Body.Close()
+
+	switch resp.StatusCode {
+	case http.StatusOK:
+		data, err := io.ReadAll(io.LimitReader(resp.Body, maxBytes+1))
+		if err != nil {
+			return OriginalMedia{}, fmt.Errorf("%w: read original media failed", federation.ErrCoreUnavailable)
+		}
+		if int64(len(data)) > maxBytes {
+			return OriginalMedia{}, fmt.Errorf("coreclient: original media exceeds %d bytes", maxBytes)
+		}
+		sum := sha256.Sum256(data)
+		actualSHA := hex.EncodeToString(sum[:])
+		headerSHA := strings.TrimSpace(resp.Header.Get("X-Booeluo-SHA256"))
+		if headerSHA == "" || !strings.EqualFold(headerSHA, actualSHA) {
+			return OriginalMedia{}, fmt.Errorf("coreclient: original media sha256 mismatch (header=%q actual=%q)", headerSHA, actualSHA)
+		}
+		return OriginalMedia{
+			Bytes:       data,
+			SHA256:      actualSHA,
+			MD5:         strings.TrimSpace(resp.Header.Get("X-Booeluo-MD5")),
+			ContentType: strings.TrimSpace(resp.Header.Get("Content-Type")),
+			PostID:      postID,
+			PostStatus:  strings.TrimSpace(resp.Header.Get("X-Booeluo-Post-Status")),
+		}, nil
+	case http.StatusUnauthorized, http.StatusForbidden:
+		return OriginalMedia{}, fmt.Errorf("%w: core original HTTP %d", federation.ErrUnauthorized, resp.StatusCode)
+	case http.StatusNotFound:
+		return OriginalMedia{}, fmt.Errorf("%w: post %d original not found", federation.ErrRevisionOrResourceNotFound, postID)
+	default:
+		return OriginalMedia{}, fmt.Errorf("%w: core original HTTP %d", federation.ErrCoreUnavailable, resp.StatusCode)
+	}
+}
+
+// WriteTagsAdditive calls POST /core/v1/posts/:post_id/tags/additive with a
+// Bearer core-api token (scope core.library.write). Returns ErrTagConflict on 409.
+func (c *Client) WriteTagsAdditive(ctx context.Context, postID int64, bearerToken secrets.Secret, body AdditiveTagRequest) (AdditiveTagResponse, error) {
+	if postID < 1 {
+		return AdditiveTagResponse{}, errors.New("coreclient: post_id must be positive")
+	}
+	if bearerToken.Empty() {
+		return AdditiveTagResponse{}, fmt.Errorf("%w: empty bearer token", federation.ErrUnauthorized)
+	}
+	payload, err := json.Marshal(body)
+	if err != nil {
+		return AdditiveTagResponse{}, err
+	}
+	endpoint := fmt.Sprintf("%s/core/v1/posts/%d/tags/additive", c.baseURL, postID)
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, bytes.NewReader(payload))
+	if err != nil {
+		return AdditiveTagResponse{}, err
+	}
+	req.Header.Set("Authorization", "Bearer "+bearerToken.Reveal())
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Accept", "application/json")
+
+	resp, err := c.client.Do(req)
+	if err != nil {
+		return AdditiveTagResponse{}, fmt.Errorf("%w: core additive tag write failed", federation.ErrCoreUnavailable)
+	}
+	defer resp.Body.Close()
+
+	raw, err := io.ReadAll(io.LimitReader(resp.Body, maxSnapshotBytes+1))
+	if err != nil {
+		return AdditiveTagResponse{}, fmt.Errorf("%w: read tag writeback response", federation.ErrCoreUnavailable)
+	}
+	switch resp.StatusCode {
+	case http.StatusOK:
+		var out AdditiveTagResponse
+		if err := json.Unmarshal(raw, &out); err != nil {
+			return AdditiveTagResponse{}, fmt.Errorf("%w: decode tag writeback response: %v", federation.ErrCoreUnavailable, err)
+		}
+		return out, nil
+	case http.StatusConflict:
+		return AdditiveTagResponse{}, fmt.Errorf("%w: %s", ErrTagConflict, parseCoreErrorCode(raw))
+	case http.StatusUnauthorized, http.StatusForbidden:
+		return AdditiveTagResponse{}, fmt.Errorf("%w: core tag writeback HTTP %d", federation.ErrUnauthorized, resp.StatusCode)
+	case http.StatusNotFound:
+		return AdditiveTagResponse{}, fmt.Errorf("%w: post %d not found", federation.ErrRevisionOrResourceNotFound, postID)
+	default:
+		return AdditiveTagResponse{}, fmt.Errorf("%w: core tag writeback HTTP %d", federation.ErrCoreUnavailable, resp.StatusCode)
+	}
+}
+
+// SubmitIngestion delegates an image upload to Core's mandatory ClamAV/decode
+// gate at POST /core/v1/ingestions (never sending scan attestations).
+func (c *Client) SubmitIngestion(ctx context.Context, bearerToken secrets.Secret, idempotencyKey, filename string, fileBytes []byte, tags, rating string) (IngestionResponse, error) {
+	if bearerToken.Empty() {
+		return IngestionResponse{}, fmt.Errorf("%w: empty bearer token", federation.ErrUnauthorized)
+	}
+	if strings.TrimSpace(idempotencyKey) == "" {
+		return IngestionResponse{}, errors.New("coreclient: idempotency_key is required")
+	}
+	var buf bytes.Buffer
+	mw := multipart.NewWriter(&buf)
+	if tags != "" {
+		_ = mw.WriteField("tags", tags)
+	}
+	if rating != "" {
+		_ = mw.WriteField("rating", rating)
+	}
+	part, err := mw.CreateFormFile("file", filename)
+	if err != nil {
+		return IngestionResponse{}, err
+	}
+	if _, err := part.Write(fileBytes); err != nil {
+		return IngestionResponse{}, err
+	}
+	if err := mw.Close(); err != nil {
+		return IngestionResponse{}, err
+	}
+
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.baseURL+"/core/v1/ingestions", &buf)
+	if err != nil {
+		return IngestionResponse{}, err
+	}
+	req.Header.Set("Authorization", "Bearer "+bearerToken.Reveal())
+	req.Header.Set("Idempotency-Key", idempotencyKey)
+	req.Header.Set("Content-Type", mw.FormDataContentType())
+	req.Header.Set("Accept", "application/json")
+
+	resp, err := c.client.Do(req)
+	if err != nil {
+		return IngestionResponse{}, fmt.Errorf("%w: core ingestion request failed", federation.ErrCoreUnavailable)
+	}
+	defer resp.Body.Close()
+
+	raw, err := io.ReadAll(io.LimitReader(resp.Body, maxSnapshotBytes+1))
+	if err != nil {
+		return IngestionResponse{}, fmt.Errorf("%w: read ingestion response", federation.ErrCoreUnavailable)
+	}
+	switch resp.StatusCode {
+	case http.StatusCreated, http.StatusOK:
+		var out IngestionResponse
+		if err := json.Unmarshal(raw, &out); err != nil {
+			return IngestionResponse{}, fmt.Errorf("%w: decode ingestion response: %v", federation.ErrCoreUnavailable, err)
+		}
+		return out, nil
+	case http.StatusConflict:
+		return IngestionResponse{}, fmt.Errorf("%w: core ingestion 409 (%s)", federation.ErrGrantConsumed, parseCoreErrorCode(raw))
+	case http.StatusUnauthorized, http.StatusForbidden:
+		return IngestionResponse{}, fmt.Errorf("%w: core ingestion HTTP %d", federation.ErrUnauthorized, resp.StatusCode)
+	default:
+		return IngestionResponse{}, fmt.Errorf("%w: core ingestion HTTP %d (%s)", federation.ErrCoreUnavailable, resp.StatusCode, parseCoreErrorCode(raw))
+	}
 }

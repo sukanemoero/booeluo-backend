@@ -273,19 +273,21 @@ type EffectiveBinding struct {
 
 // RegistryRevision matches Core OpenAPI ExecutionSnapshot.revisions[].
 type RegistryRevision struct {
-	ID           int64           `json:"id"`
-	ResourceID   int64           `json:"resource_id"`
-	Kind         string          `json:"kind"`
-	Settings     json.RawMessage `json:"settings"`
-	DependencyID *int64          `json:"dependency_id"`
-	Bindings     []Binding       `json:"bindings"`
+	ID                int64           `json:"id"`
+	ResourceID        int64           `json:"resource_id"`
+	Kind              string          `json:"kind"`
+	Settings          json.RawMessage `json:"settings"`
+	DependencyID      *int64          `json:"dependency_id"`
+	Bindings          []Binding       `json:"bindings"`
+	CredentialVersion int             `json:"credential_version,omitempty"`
 }
 
 // ConnectionSettings holds the verified non-secret settings of a Core connection revision.
 type ConnectionSettings struct {
-	Protocol      string `json:"protocol"`
-	Endpoint      string `json:"endpoint"`
-	CredentialRef string `json:"credential_ref"`
+	Protocol          string `json:"protocol"`
+	Endpoint          string `json:"endpoint"`
+	CredentialRef     string `json:"credential_ref"`
+	CredentialVersion int    `json:"credential_version,omitempty"`
 }
 
 // StrategySettings holds the verified execution settings of a Core strategy revision.
@@ -352,7 +354,10 @@ func (s ExecutionSnapshot) Validate() error {
 			}
 			for k := range raw {
 				switch k {
-				case "protocol", "endpoint", "credential_ref":
+				case "protocol", "endpoint", "credential_ref", "credential_version",
+					"provider", "dialect", "auth", "tls_policy_ref",
+					"connect_timeout_seconds", "read_timeout_seconds", "max_request_bytes",
+					"capabilities", "enabled":
 				default:
 					// Reject unexpected fields such as api_key, secret, password, token.
 					return fmt.Errorf("%w: unexpected connection setting key %q", ErrInvalidSnapshot, k)
@@ -361,6 +366,9 @@ func (s ExecutionSnapshot) Validate() error {
 			var cs ConnectionSettings
 			if err := json.Unmarshal(rev.Settings, &cs); err != nil {
 				return fmt.Errorf("%w: connection settings: %v", ErrInvalidSnapshot, err)
+			}
+			if cs.CredentialVersion < 0 || rev.CredentialVersion < 0 {
+				return fmt.Errorf("%w: credential_version must be >= 1 when present", ErrInvalidSnapshot)
 			}
 			if cs.Protocol != "https-json" {
 				return fmt.Errorf("%w: unsupported connection protocol %q", ErrInvalidSnapshot, cs.Protocol)
@@ -411,6 +419,32 @@ func (s ExecutionSnapshot) CredentialRefs() ([]string, error) {
 	}
 	slices.Sort(refs)
 	return refs, nil
+}
+
+// CredentialVersionPins extracts dynamic credential_version pins emitted by
+// Core API v1.2 connection revisions (mapping credential_ref -> version >= 1).
+func (s ExecutionSnapshot) CredentialVersionPins() (map[string]int, error) {
+	pins := make(map[string]int)
+	for _, rev := range s.Revisions {
+		if rev.Kind != "connection" {
+			continue
+		}
+		var cs ConnectionSettings
+		if err := json.Unmarshal(rev.Settings, &cs); err != nil {
+			return nil, fmt.Errorf("%w: connection settings: %v", ErrInvalidSnapshot, err)
+		}
+		if _, err := ParseCredentialRef(cs.CredentialRef); err != nil {
+			return nil, err
+		}
+		ver := cs.CredentialVersion
+		if ver <= 0 {
+			ver = rev.CredentialVersion
+		}
+		if ver > 0 {
+			pins[cs.CredentialRef] = ver
+		}
+	}
+	return pins, nil
 }
 
 // CoreClient talks to booeluo-core using verified versioned contracts only.

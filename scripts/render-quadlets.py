@@ -33,8 +33,8 @@ DEFAULT_POSTGRES_IMAGE = (
     "@sha256:38681dc6eaf55308e2a4c6de392d131652dcfac70e1263e35cd9b5ea3fe39782"
 )
 DEFAULT_NATS_IMAGE = (
-    "docker.io/library/nats:2.12.6-alpine"
-    "@sha256:5ec61dc31c0b9a9594b756aa41a79d1527c2a3a5e78c62520e33c61614c1b7bb"
+    "docker.io/library/nats:2.15.3-alpine3.22"
+    "@sha256:558394a23dd3c36f2d3a64b51865fd09908010e80a542cea5e75c2af543ed62a"
 )
 
 ROLE_SPECS = [
@@ -44,6 +44,8 @@ ROLE_SPECS = [
     ("worker-embedding", "512m", "256", "2.0", False, True, True),
     ("worker-vision", "512m", "256", "2.0", False, True, True),
     ("worker-attributes", "512m", "256", "2.0", False, True, False),
+    ("worker-ingestion", "512m", "256", "2.0", False, True, True),
+    ("worker-metadata", "512m", "256", "2.0", False, True, True),
 ]
 
 
@@ -96,7 +98,7 @@ AddCapability=CHOWN DAC_OVERRIDE SETUID SETGID
 NoNewPrivileges=true
 Tmpfs=/tmp:rw,noexec,nosuid,nodev,size=64m
 Tmpfs=/run/postgresql:rw,noexec,nosuid,nodev,size=32m
-Volume={instance}-postgres.volume:/var/lib/postgresql/data:Z
+Volume={instance}-postgres.volume:/var/lib/postgresql:Z
 Volume={runtime_dir}/db:/run/secrets/db:ro,Z
 Environment=POSTGRES_USER=booeluo_processing
 Environment=POSTGRES_DB=booeluo_processing
@@ -165,15 +167,24 @@ def render_role(
     api_port: int,
     publish_loopback: bool,
     platform_network: str,
-    bundled_infra: bool,
+    bundled_postgres: bool,
+    bundled_nats: bool,
     transport_mode: str,
     proxy_url: str,
 ) -> str:
     after_units = [f"{instance}-internal-network.service"]
-    if bundled_infra:
+    if bundled_postgres:
         after_units.append(f"{instance}-postgres.service")
-        if role in ("outbox", "worker-embedding", "worker-vision", "worker-attributes"):
-            after_units.append(f"{instance}-nats.service")
+    if bundled_nats and role in (
+        "outbox",
+        "coordinator",
+        "worker-embedding",
+        "worker-vision",
+        "worker-attributes",
+        "worker-ingestion",
+        "worker-metadata",
+    ):
+        after_units.append(f"{instance}-nats.service")
 
     lines = [
         "[Unit]",
@@ -259,7 +270,10 @@ def main(argv: list[str]) -> int:
     p.add_argument("--runtime-dir", required=True)
     p.add_argument("--api-port", type=int, default=18080)
     p.add_argument("--publish-loopback", action=argparse.BooleanOptionalAction, default=True)
-    p.add_argument("--bundled-infra", action=argparse.BooleanOptionalAction, default=True)
+    p.add_argument("--bundled-infra", action=argparse.BooleanOptionalAction, default=None,
+                   help="Deprecated alias setting both --bundled-postgres and --bundled-nats")
+    p.add_argument("--bundled-postgres", action=argparse.BooleanOptionalAction, default=None)
+    p.add_argument("--bundled-nats", action=argparse.BooleanOptionalAction, default=None)
     p.add_argument("--platform-network", default="")
     p.add_argument("--transport-mode", choices=("native_tls", "explicit_proxy"), default="native_tls")
     p.add_argument("--proxy-url", default="")
@@ -304,13 +318,22 @@ def main(argv: list[str]) -> int:
     emit(f"{args.instance}-staging.volume", render_volume(args.instance, "staging"))
     emit(f"{args.instance}-artifacts.volume", render_volume(args.instance, "artifacts"))
 
-    if args.bundled_infra:
-        if not IMAGE_RE.match(args.postgres_image) or not IMAGE_RE.match(args.nats_image):
-            print("error: invalid bundled infrastructure image reference", file=sys.stderr)
+    fallback_infra = True if args.bundled_infra is None else args.bundled_infra
+    bundled_postgres = fallback_infra if args.bundled_postgres is None else args.bundled_postgres
+    bundled_nats = fallback_infra if args.bundled_nats is None else args.bundled_nats
+
+    if bundled_postgres:
+        if not IMAGE_RE.match(args.postgres_image):
+            print("error: invalid bundled postgres image reference", file=sys.stderr)
             return 2
         emit(f"{args.instance}-postgres.volume", render_volume(args.instance, "postgres"))
-        emit(f"{args.instance}-nats.volume", render_volume(args.instance, "nats"))
         emit(f"{args.instance}-postgres.container", render_postgres(args.instance, args.postgres_image, runtime_dir))
+
+    if bundled_nats:
+        if not IMAGE_RE.match(args.nats_image):
+            print("error: invalid bundled nats image reference", file=sys.stderr)
+            return 2
+        emit(f"{args.instance}-nats.volume", render_volume(args.instance, "nats"))
         emit(f"{args.instance}-nats.container", render_nats(args.instance, args.nats_image, runtime_dir))
 
     for role, mem, pids, cpus, is_api, mounts_artifacts, needs_peer_net in ROLE_SPECS:
@@ -335,7 +358,8 @@ def main(argv: list[str]) -> int:
                 api_port=args.api_port,
                 publish_loopback=args.publish_loopback,
                 platform_network=args.platform_network,
-                bundled_infra=args.bundled_infra,
+                bundled_postgres=bundled_postgres,
+                bundled_nats=bundled_nats,
                 transport_mode=args.transport_mode,
                 proxy_url=args.proxy_url,
             ),

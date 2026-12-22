@@ -273,6 +273,20 @@ func serve(ctx context.Context, cfg *config.Config, log *slog.Logger) (err error
 			return errors.New("api TLS is enabled but no certificate is configured")
 		}
 		tlsConfig = &tls.Config{MinVersion: tls.VersionTLS12, Certificates: []tls.Certificate{cert}}
+		if len(cfg.API.TLS.Material.CA) > 0 {
+			pool, err := cfg.API.TLS.Material.CertPool()
+			if err != nil {
+				return fmt.Errorf("load api TLS client CA: %w", err)
+			}
+			tlsConfig.ClientCAs = pool
+			if cfg.API.TLS.RequireClientCert {
+				tlsConfig.ClientAuth = tls.RequireAndVerifyClientCert
+			} else {
+				tlsConfig.ClientAuth = tls.VerifyClientCertIfGiven
+			}
+		} else if cfg.API.TLS.RequireClientCert {
+			return errors.New("api TLS require_client_cert is enabled without a client CA bundle")
+		}
 	}
 
 	pc, err := postgres.PoolConfig(cfg.Postgres, "booeluo-api")

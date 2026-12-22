@@ -286,11 +286,14 @@ type APIPrincipal struct {
 // (tls.crt, tls.key; a file wins over the directory key, which wins over the
 // inline value). Set both or neither.
 type APITLSConfig struct {
-	CertFile string `yaml:"cert_file"`
-	Cert     Secret `yaml:"cert"`
-	KeyFile  string `yaml:"key_file"`
-	Key      Secret `yaml:"key"`
-	Dir      string `yaml:"dir"`
+	CertFile          string `yaml:"cert_file"`
+	Cert              Secret `yaml:"cert"`
+	KeyFile           string `yaml:"key_file"`
+	Key               Secret `yaml:"key"`
+	ClientCAFile      string `yaml:"client_ca_file"`
+	ClientCA          Secret `yaml:"client_ca"`
+	RequireClientCert bool   `yaml:"require_client_cert"`
+	Dir               string `yaml:"dir"`
 	// Material is the resolved certificate and key (filled by Load).
 	Material TLSMaterial `yaml:"-"`
 }
@@ -598,11 +601,18 @@ func resolveAPITokens(cfg *Config, r *secrets.Resolver) error {
 		return err
 	}
 	t := &cfg.API.TLS
-	m, err := resolveTLS(r, "api.tls", t.Dir, tlsItem{},
+	caItem := tlsItem{}
+	if t.ClientCAFile != "" || !t.ClientCA.Empty() || t.RequireClientCert {
+		caItem = tlsItem{name: "api.tls.client_ca", file: t.ClientCAFile, value: t.ClientCA, env: "API_TLS_CLIENT_CA", dirKey: secrets.TLSKeyCA}
+	}
+	m, err := resolveTLS(r, "api.tls", t.Dir, caItem,
 		tlsItem{name: "api.tls.cert", file: t.CertFile, value: t.Cert, env: "API_TLS_CERT", dirKey: secrets.TLSKeyCert},
 		tlsItem{name: "api.tls.key", file: t.KeyFile, value: t.Key, env: "API_TLS_KEY", dirKey: secrets.TLSKeyKey})
 	if err != nil {
 		return err
+	}
+	if t.RequireClientCert && len(m.CA) == 0 {
+		return errors.New("api.tls.require_client_cert requires api.tls.client_ca_file, api.tls.client_ca, or ca.crt in api.tls.dir")
 	}
 	if t.Enabled() && len(m.Cert) == 0 {
 		// e.g. a TLS directory with only ca.crt: the listener needs a

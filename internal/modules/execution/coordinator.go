@@ -300,10 +300,14 @@ func (c *Coordinator) ResolveCredentials(ctx context.Context, snap federation.St
 	if err != nil {
 		return nil, err
 	}
+	snapPins, err := snap.Snapshot.CredentialVersionPins()
+	if err != nil {
+		return nil, err
+	}
 	out := make(map[string]federation.SecretMaterial, len(refs))
 	for _, ref := range refs {
-		ver := 0
-		if versionPins != nil {
+		ver := snapPins[ref]
+		if ver <= 0 && versionPins != nil {
 			ver = versionPins[ref]
 		}
 		mat, err := c.creds.ResolvePinned(ctx, ref, ver)

@@ -3,7 +3,7 @@ name: Deployment compatibility
 on:
   workflow_dispatch:
   push:
-    branches: [dev, fix/deployment-stability]
+    branches: [dev, fix/deployment-stability, 'integration/*']
     paths: ['.env.example', 'Makefile', 'Dockerfile', '.dockerignore', 'go.mod', 'go.sum', 'cmd/**', 'internal/**', 'deploy/**', 'tests/**', 'testdata/**', 'api/**', 'README.md', 'docs/installation.md', 'docs/operations.md', 'docs/testing.md', 'docs/dynamic-ai-provider-management.md', '.github/workflows/deployment-validation.yml']
   pull_request:
     paths: ['.env.example', 'Makefile', 'Dockerfile', '.dockerignore', 'go.mod', 'go.sum', 'cmd/**', 'internal/**', 'deploy/**', 'tests/**', 'testdata/**', 'api/**', 'README.md', 'docs/installation.md', 'docs/operations.md', 'docs/testing.md', 'docs/dynamic-ai-provider-management.md', '.github/workflows/deployment-validation.yml']

@@ -909,8 +909,9 @@ func (p PostgresConfig) validate() []error {
 	if p.MaxConns < MinPostgresMaxConns || p.MaxConns > MaxPostgresMaxConns {
 		add("postgres.max_conns %d must be between %d and %d", p.MaxConns, MinPostgresMaxConns, MaxPostgresMaxConns)
 	}
-	if p.Password.Empty() {
-		add("postgres password is required (postgres.password_file / BOOELUO_POSTGRES_PASSWORD_FILE, postgres.cnpg_secret_dir, or postgres.password / BOOELUO_POSTGRES_PASSWORD)")
+	hasClientCert := len(p.TLS.Cert) > 0 && !p.TLS.Key.Empty()
+	if p.Password.Empty() && !(p.SSLMode == "verify-full" && hasClientCert) {
+		add("postgres password is required unless sslmode=verify-full with client certificate and key (postgres.password_file / BOOELUO_POSTGRES_PASSWORD_FILE, postgres.cnpg_secret_dir, or postgres.password / BOOELUO_POSTGRES_PASSWORD)")
 	}
 
 	return errs
@@ -923,11 +924,16 @@ func (n NATSConfig) validate() []error {
 	if err := validateNATSURL(n.URL); err != nil {
 		add("nats.url: %w", err)
 	}
-	if !identRe.MatchString(n.User) {
+	hasClientCert := n.TLSEnabled() && len(n.TLS.Material.Cert) > 0 && !n.TLS.Material.Key.Empty()
+	if !hasClientCert {
+		if !identRe.MatchString(n.User) {
+			add("nats.user %q must match %s", n.User, identRe)
+		}
+		if n.Password.Empty() {
+			add("nats password is required unless TLS client cert auth is configured (nats.password_file / BOOELUO_NATS_PASSWORD_FILE, or nats.password / BOOELUO_NATS_PASSWORD)")
+		}
+	} else if n.User != "" && !identRe.MatchString(n.User) {
 		add("nats.user %q must match %s", n.User, identRe)
-	}
-	if n.Password.Empty() {
-		add("nats password is required (nats.password_file / BOOELUO_NATS_PASSWORD_FILE, or nats.password / BOOELUO_NATS_PASSWORD)")
 	}
 	t := n.TLS
 	for _, f := range []struct{ key, val string }{

@@ -12,6 +12,7 @@ import (
 	"github.com/sukanemoero/booeluo-backend/internal/infrastructure/postgres"
 	"github.com/sukanemoero/booeluo-backend/internal/infrastructure/securityclient"
 	"github.com/sukanemoero/booeluo-backend/internal/modules/api"
+	"github.com/sukanemoero/booeluo-backend/internal/modules/execution"
 )
 
 func peerTransportConfig(t config.PeerTransportConfig, spiffeSAN string) peertls.Config {
@@ -58,6 +59,7 @@ func wireFederation(cfg *config.Config, pool *pgxpool.Pool, stores *api.Stores, 
 		opts.PeerReadiness.SecurityOIDC = verifier.CheckReadiness
 	}
 
+	var baoClient *securityclient.OpenBaoClient
 	if f.OpenBao.Enabled {
 		bao, err := securityclient.NewOpenBaoClient(securityclient.OpenBaoConfig{
 			Address:        f.OpenBao.Address,
@@ -73,9 +75,11 @@ func wireFederation(cfg *config.Config, pool *pgxpool.Pool, stores *api.Stores, 
 		if err != nil {
 			return fmt.Errorf("federation openbao: %w", err)
 		}
+		baoClient = bao
 		opts.PeerReadiness.SecurityOpenBao = bao.CheckReadiness
 	}
 
+	var coreClient *coreclient.Client
 	if f.Core.Enabled {
 		core, err := coreclient.New(coreclient.Config{
 			BaseURL:   f.Core.BaseURL,
@@ -84,7 +88,27 @@ func wireFederation(cfg *config.Config, pool *pgxpool.Pool, stores *api.Stores, 
 		if err != nil {
 			return fmt.Errorf("federation core: %w", err)
 		}
+		coreClient = core
 		opts.PeerReadiness.Core = core.Readiness
+	}
+
+	if f.Delegation.Enabled && stores.CoreSnapshots != nil {
+		delegator, err := securityclient.NewDelegationClient(securityclient.DelegationConfig{
+			Issuer:           f.Delegation.Issuer,
+			TokenURL:         f.Delegation.TokenURL,
+			JWKSURL:          f.Delegation.JWKSURL,
+			ClientID:         f.Delegation.ClientID,
+			ExpectedAudience: f.Delegation.ExpectedAudience,
+			ExpectedScope:    f.Delegation.ExpectedScope,
+			RequiredACR:      f.Delegation.RequiredACR,
+			Transport:        peerTransportConfig(f.Delegation.Transport, f.Delegation.RequiredSPIFFESAN),
+		})
+		if err != nil {
+			return fmt.Errorf("federation delegation: %w", err)
+		}
+		if _, err := execution.NewCoordinator(delegator, coreClient, stores.CoreSnapshots, baoClient, execution.Options{}); err != nil {
+			return fmt.Errorf("federation execution coordinator: %w", err)
+		}
 	}
 
 	if f.IsIntegrated() {

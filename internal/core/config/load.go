@@ -329,6 +329,8 @@ func applyEnv(cfg *Config, lookup func(string) (string, bool)) error {
 		{"API_RATE_LIMIT_RPM", integer(&cfg.API.RateLimitRPM)},
 		{"API_TLS_CERT_FILE", str(&cfg.API.TLS.CertFile)},
 		{"API_TLS_KEY_FILE", str(&cfg.API.TLS.KeyFile)},
+		{"API_TLS_CLIENT_CA_FILE", str(&cfg.API.TLS.ClientCAFile)},
+		{"API_TLS_REQUIRE_CLIENT_CERT", boolean(&cfg.API.TLS.RequireClientCert)},
 		{"API_TLS_DIR", str(&cfg.API.TLS.Dir)},
 		{"API_MAX_BODY_BYTES", integer64(&cfg.API.MaxBodyBytes)},
 		{"API_READ_HEADER_TIMEOUT", duration(&cfg.API.ReadHeaderTimeout)},
@@ -455,6 +457,7 @@ func explicitPostgres(raw []byte, lookup func(string) (string, bool)) (postgresE
 		Ingestion   module         `yaml:"ingestion"`
 		Metadata    module         `yaml:"metadata"`
 		Attributes  module         `yaml:"attributes"`
+		Vision      module         `yaml:"vision"`
 		Booru       module         `yaml:"booru"`
 	}
 	if err := yaml.Unmarshal(raw, &probe); err != nil {
@@ -484,6 +487,7 @@ func explicitPostgres(raw []byte, lookup func(string) (string, bool)) (postgresE
 			"ingestion.postgres":  keys(probe.Ingestion.Postgres),
 			"metadata.postgres":   keys(probe.Metadata.Postgres),
 			"attributes.postgres": keys(probe.Attributes.Postgres),
+			"vision.postgres":     keys(probe.Vision.Postgres),
 			booruPostgresPath:     keys(probe.Booru.Postgres),
 		},
 	}, nil

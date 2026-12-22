@@ -29,7 +29,7 @@ SYSTEMD_ANALYZE_BIN="${SYSTEMD_ANALYZE_BIN:-systemd-analyze}"
 CURL_BIN="${CURL_BIN:-curl}"
 PYTHON_BIN="${PYTHON_BIN:-python3}"
 
-ALLOWED_CONFIG_KEYS="BACKEND_INSTANCE BACKEND_IMAGE_REPO BACKEND_IMAGE_TAG BACKEND_API_PORT BACKEND_READY_TIMEOUT BACKEND_BUNDLED_INFRA BACKEND_PUBLISH_LOOPBACK BACKEND_PLATFORM_NETWORK BACKEND_TRANSPORT_MODE BACKEND_PROXY_URL BACKEND_CONFIG_FILE BACKEND_RUNTIME_DIR BACKEND_DATA_DIR BACKEND_POSTGRES_IMAGE BACKEND_NATS_IMAGE"
+ALLOWED_CONFIG_KEYS="BACKEND_INSTANCE BACKEND_IMAGE_REPO BACKEND_IMAGE_TAG BACKEND_API_PORT BACKEND_READY_TIMEOUT BACKEND_BUNDLED_INFRA BACKEND_BUNDLED_POSTGRES BACKEND_BUNDLED_NATS BACKEND_PUBLISH_LOOPBACK BACKEND_PLATFORM_NETWORK BACKEND_TRANSPORT_MODE BACKEND_PROXY_URL BACKEND_CONFIG_FILE BACKEND_RUNTIME_DIR BACKEND_DATA_DIR BACKEND_POSTGRES_IMAGE BACKEND_NATS_IMAGE BACKEND_PROBE_SCHEME BACKEND_PROBE_CA BACKEND_PROBE_CERT BACKEND_PROBE_KEY"
 
 die_cfg() { echo "backend-lifecycle: error: $*" >&2; exit 2; }
 die_runtime() { echo "backend-lifecycle: $*" >&2; exit 1; }
@@ -75,7 +75,12 @@ init_defaults() {
   BACKEND_IMAGE_TAG="${BACKEND_IMAGE_TAG:-local}"
   BACKEND_API_PORT="${BACKEND_API_PORT:-18080}"
   BACKEND_READY_TIMEOUT="${BACKEND_READY_TIMEOUT:-90}"
-  BACKEND_BUNDLED_INFRA="${BACKEND_BUNDLED_INFRA:-true}"
+  local infra_fallback="${BACKEND_BUNDLED_INFRA:-true}"
+  if [[ -n "${BACKEND_BUNDLED_INFRA:-}" && -z "${BACKEND_BUNDLED_POSTGRES:-}" && -z "${BACKEND_BUNDLED_NATS:-}" ]]; then
+    echo "backend-lifecycle: warning: BACKEND_BUNDLED_INFRA is deprecated; use BACKEND_BUNDLED_POSTGRES and BACKEND_BUNDLED_NATS" >&2
+  fi
+  BACKEND_BUNDLED_POSTGRES="${BACKEND_BUNDLED_POSTGRES:-$infra_fallback}"
+  BACKEND_BUNDLED_NATS="${BACKEND_BUNDLED_NATS:-$infra_fallback}"
   BACKEND_PUBLISH_LOOPBACK="${BACKEND_PUBLISH_LOOPBACK:-true}"
   BACKEND_PLATFORM_NETWORK="${BACKEND_PLATFORM_NETWORK:-}"
   BACKEND_TRANSPORT_MODE="${BACKEND_TRANSPORT_MODE:-native_tls}"
@@ -97,8 +102,11 @@ init_defaults() {
 
 unit_list() {
   local units=()
-  if [[ "$BACKEND_BUNDLED_INFRA" == "true" ]]; then
-    units+=("${BACKEND_INSTANCE}-postgres.service" "${BACKEND_INSTANCE}-nats.service")
+  if [[ "$BACKEND_BUNDLED_POSTGRES" == "true" ]]; then
+    units+=("${BACKEND_INSTANCE}-postgres.service")
+  fi
+  if [[ "$BACKEND_BUNDLED_NATS" == "true" ]]; then
+    units+=("${BACKEND_INSTANCE}-nats.service")
   fi
   units+=(
     "${BACKEND_INSTANCE}-api.service"
@@ -107,6 +115,8 @@ unit_list() {
     "${BACKEND_INSTANCE}-worker-embedding.service"
     "${BACKEND_INSTANCE}-worker-vision.service"
     "${BACKEND_INSTANCE}-worker-attributes.service"
+    "${BACKEND_INSTANCE}-worker-ingestion.service"
+    "${BACKEND_INSTANCE}-worker-metadata.service"
   )
   printf '%s\n' "${units[@]}"
 }
@@ -140,7 +150,8 @@ cmd_render() {
     --api-port "$BACKEND_API_PORT"
     --transport-mode "$BACKEND_TRANSPORT_MODE"
   )
-  if [[ "$BACKEND_BUNDLED_INFRA" == "true" ]]; then args+=(--bundled-infra); else args+=(--no-bundled-infra); fi
+  if [[ "$BACKEND_BUNDLED_POSTGRES" == "true" ]]; then args+=(--bundled-postgres); else args+=(--no-bundled-postgres); fi
+  if [[ "$BACKEND_BUNDLED_NATS" == "true" ]]; then args+=(--bundled-nats); else args+=(--no-bundled-nats); fi
   if [[ "$BACKEND_PUBLISH_LOOPBACK" == "true" ]]; then args+=(--publish-loopback); else args+=(--no-publish-loopback); fi
   [[ -n "$BACKEND_PLATFORM_NETWORK" ]] && args+=(--platform-network "$BACKEND_PLATFORM_NETWORK")
   [[ -n "$BACKEND_PROXY_URL" ]] && args+=(--proxy-url "$BACKEND_PROXY_URL")
@@ -261,9 +272,11 @@ cmd_status() {
     [[ "$st" == "active" ]] || failed=1
   done < <(unit_list)
   if [[ "$BACKEND_PUBLISH_LOOPBACK" == "true" && "${BACKEND_SKIP_HTTP_PROBE:-0}" != "1" ]]; then
-    local scheme="${BACKEND_PROBE_SCHEME:-http}"
+    local scheme="${BACKEND_PROBE_SCHEME:-https}"
     local curl_args=(-fsS --max-time 3)
     [[ -n "${BACKEND_PROBE_CA:-}" ]] && curl_args+=(--cacert "$BACKEND_PROBE_CA")
+    [[ -n "${BACKEND_PROBE_CERT:-}" ]] && curl_args+=(--cert "$BACKEND_PROBE_CERT")
+    [[ -n "${BACKEND_PROBE_KEY:-}" ]] && curl_args+=(--key "$BACKEND_PROBE_KEY")
     if "$CURL_BIN" "${curl_args[@]}" "${scheme}://127.0.0.1:${BACKEND_API_PORT}/v1/capabilities"; then
       echo
     else
