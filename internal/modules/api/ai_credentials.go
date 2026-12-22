@@ -8,8 +8,8 @@ import (
 	"net/http"
 	"strconv"
 
-	"github.com/sukanemoero/booeluo/internal/core/airegistry"
-	"github.com/sukanemoero/booeluo/internal/core/secrets"
+	"github.com/sukanemoero/booeluo-backend/internal/core/airegistry"
+	"github.com/sukanemoero/booeluo-backend/internal/core/secrets"
 )
 
 var aiCredentialRoutes = []routeSpec{

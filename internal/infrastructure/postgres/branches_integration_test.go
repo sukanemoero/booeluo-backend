@@ -10,7 +10,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
-	"github.com/sukanemoero/booeluo/internal/core/jobs"
+	"github.com/sukanemoero/booeluo-backend/internal/core/jobs"
 )
 
 // Plan-extension runtime tests (S2): optional dependencies and steps,

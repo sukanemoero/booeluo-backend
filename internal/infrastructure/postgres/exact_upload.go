@@ -5,8 +5,8 @@ import (
 	"errors"
 
 	"github.com/jackc/pgx/v5"
-	"github.com/sukanemoero/booeluo/internal/core/jobs"
-	"github.com/sukanemoero/booeluo/internal/core/storage"
+	"github.com/sukanemoero/booeluo-backend/internal/core/jobs"
+	"github.com/sukanemoero/booeluo-backend/internal/core/storage"
 )
 
 // The claim uses committed operation state, not an expiring network lock.

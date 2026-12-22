@@ -19,9 +19,9 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
-	"github.com/sukanemoero/booeluo/internal/core/jobs"
-	"github.com/sukanemoero/booeluo/internal/infrastructure/postgres"
-	"github.com/sukanemoero/booeluo/internal/modules/coordinator"
+	"github.com/sukanemoero/booeluo-backend/internal/core/jobs"
+	"github.com/sukanemoero/booeluo-backend/internal/infrastructure/postgres"
+	"github.com/sukanemoero/booeluo-backend/internal/modules/coordinator"
 )
 
 func testPool(t *testing.T) *pgxpool.Pool {

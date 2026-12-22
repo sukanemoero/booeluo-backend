@@ -15,10 +15,10 @@ import (
 
 	"go.yaml.in/yaml/v3"
 
-	"github.com/sukanemoero/booeluo/internal/core/content"
-	"github.com/sukanemoero/booeluo/internal/core/jobs"
-	"github.com/sukanemoero/booeluo/internal/core/secrets"
-	"github.com/sukanemoero/booeluo/internal/infrastructure/budget"
+	"github.com/sukanemoero/booeluo-backend/internal/core/content"
+	"github.com/sukanemoero/booeluo-backend/internal/core/jobs"
+	"github.com/sukanemoero/booeluo-backend/internal/core/secrets"
+	"github.com/sukanemoero/booeluo-backend/internal/infrastructure/budget"
 )
 
 // RegistryVersion is the provider file format with named connections,

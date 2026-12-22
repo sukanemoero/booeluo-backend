@@ -23,10 +23,10 @@ import (
 	"sync"
 	"time"
 
-	"github.com/sukanemoero/booeluo/internal/core/booru"
-	"github.com/sukanemoero/booeluo/internal/core/contentrating"
-	"github.com/sukanemoero/booeluo/internal/core/knowledge"
-	"github.com/sukanemoero/booeluo/internal/core/views"
+	"github.com/sukanemoero/booeluo-backend/internal/core/booru"
+	"github.com/sukanemoero/booeluo-backend/internal/core/contentrating"
+	"github.com/sukanemoero/booeluo-backend/internal/core/knowledge"
+	"github.com/sukanemoero/booeluo-backend/internal/core/views"
 )
 
 // UpstreamRevision is the pinned Moebooru revision the adapter follows.

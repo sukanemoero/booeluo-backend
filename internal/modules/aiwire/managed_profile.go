@@ -5,12 +5,12 @@ import (
 	"encoding/hex"
 	"encoding/json"
 
-	"github.com/sukanemoero/booeluo/internal/core/airegistry"
-	"github.com/sukanemoero/booeluo/internal/core/content"
-	"github.com/sukanemoero/booeluo/internal/core/jobs"
-	"github.com/sukanemoero/booeluo/internal/core/vectors"
-	"github.com/sukanemoero/booeluo/internal/infrastructure/aiendpoint"
-	"github.com/sukanemoero/booeluo/internal/infrastructure/providers"
+	"github.com/sukanemoero/booeluo-backend/internal/core/airegistry"
+	"github.com/sukanemoero/booeluo-backend/internal/core/content"
+	"github.com/sukanemoero/booeluo-backend/internal/core/jobs"
+	"github.com/sukanemoero/booeluo-backend/internal/core/vectors"
+	"github.com/sukanemoero/booeluo-backend/internal/infrastructure/aiendpoint"
+	"github.com/sukanemoero/booeluo-backend/internal/infrastructure/providers"
 )
 
 // ManagedDefinition pins every version in an adapter's dependency chain.

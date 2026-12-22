@@ -5,7 +5,7 @@ import (
 	"net/http"
 	"testing"
 
-	"github.com/sukanemoero/booeluo/internal/core/airegistry"
+	"github.com/sukanemoero/booeluo-backend/internal/core/airegistry"
 )
 
 type draftTestStore struct {

@@ -9,9 +9,9 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
-	"github.com/sukanemoero/booeluo/internal/core/airegistry"
-	"github.com/sukanemoero/booeluo/internal/core/secrets"
-	"github.com/sukanemoero/booeluo/internal/infrastructure/aicredentials"
+	"github.com/sukanemoero/booeluo-backend/internal/core/airegistry"
+	"github.com/sukanemoero/booeluo-backend/internal/core/secrets"
+	"github.com/sukanemoero/booeluo-backend/internal/infrastructure/aicredentials"
 )
 
 type AICredentialStore struct {

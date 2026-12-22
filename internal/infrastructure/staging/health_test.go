@@ -6,7 +6,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/sukanemoero/booeluo/internal/core/health"
+	"github.com/sukanemoero/booeluo-backend/internal/core/health"
 )
 
 func TestHealthCheck(t *testing.T) {

@@ -8,15 +8,15 @@ import (
 	"fmt"
 	"log/slog"
 
-	"github.com/sukanemoero/booeluo/internal/core/content"
-	"github.com/sukanemoero/booeluo/internal/core/evidence"
-	"github.com/sukanemoero/booeluo/internal/core/jobs"
-	"github.com/sukanemoero/booeluo/internal/core/provider"
-	"github.com/sukanemoero/booeluo/internal/core/regions"
-	"github.com/sukanemoero/booeluo/internal/core/transfer"
-	"github.com/sukanemoero/booeluo/internal/core/vectors"
-	"github.com/sukanemoero/booeluo/internal/modules/providerstep"
-	"github.com/sukanemoero/booeluo/internal/runtime/worker"
+	"github.com/sukanemoero/booeluo-backend/internal/core/content"
+	"github.com/sukanemoero/booeluo-backend/internal/core/evidence"
+	"github.com/sukanemoero/booeluo-backend/internal/core/jobs"
+	"github.com/sukanemoero/booeluo-backend/internal/core/provider"
+	"github.com/sukanemoero/booeluo-backend/internal/core/regions"
+	"github.com/sukanemoero/booeluo-backend/internal/core/transfer"
+	"github.com/sukanemoero/booeluo-backend/internal/core/vectors"
+	"github.com/sukanemoero/booeluo-backend/internal/modules/providerstep"
+	"github.com/sukanemoero/booeluo-backend/internal/runtime/worker"
 )
 
 // Crop is one rendered region crop (bytes stored; Artifact without ID).

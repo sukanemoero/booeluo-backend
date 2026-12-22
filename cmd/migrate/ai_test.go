@@ -11,8 +11,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/sukanemoero/booeluo/internal/core/config"
-	"github.com/sukanemoero/booeluo/internal/modules/aiwire"
+	"github.com/sukanemoero/booeluo-backend/internal/core/config"
+	"github.com/sukanemoero/booeluo-backend/internal/modules/aiwire"
 )
 
 // migrateConfig loads a migrate configuration from a temporary file with

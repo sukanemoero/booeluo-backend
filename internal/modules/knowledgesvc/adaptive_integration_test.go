@@ -7,14 +7,14 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/sukanemoero/booeluo/internal/core/content"
-	"github.com/sukanemoero/booeluo/internal/core/evidence"
-	"github.com/sukanemoero/booeluo/internal/core/jobs"
-	"github.com/sukanemoero/booeluo/internal/core/knowledge"
-	"github.com/sukanemoero/booeluo/internal/core/vectors"
-	"github.com/sukanemoero/booeluo/internal/modules/graph"
-	"github.com/sukanemoero/booeluo/internal/modules/knowledgesvc"
-	embmock "github.com/sukanemoero/booeluo/internal/modules/retrieval/mock"
+	"github.com/sukanemoero/booeluo-backend/internal/core/content"
+	"github.com/sukanemoero/booeluo-backend/internal/core/evidence"
+	"github.com/sukanemoero/booeluo-backend/internal/core/jobs"
+	"github.com/sukanemoero/booeluo-backend/internal/core/knowledge"
+	"github.com/sukanemoero/booeluo-backend/internal/core/vectors"
+	"github.com/sukanemoero/booeluo-backend/internal/modules/graph"
+	"github.com/sukanemoero/booeluo-backend/internal/modules/knowledgesvc"
+	embmock "github.com/sukanemoero/booeluo-backend/internal/modules/retrieval/mock"
 )
 
 // Uses the existing isolated schema harness; no real provider calls.

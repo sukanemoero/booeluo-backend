@@ -5,7 +5,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/sukanemoero/booeluo/internal/core/config"
+	"github.com/sukanemoero/booeluo-backend/internal/core/config"
 )
 
 // Environment proxy variables are ignored; uploads never reuse a pooled

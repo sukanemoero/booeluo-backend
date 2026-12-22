@@ -8,8 +8,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/sukanemoero/booeluo/internal/core/config"
-	"github.com/sukanemoero/booeluo/internal/core/jobs"
+	"github.com/sukanemoero/booeluo-backend/internal/core/config"
+	"github.com/sukanemoero/booeluo-backend/internal/core/jobs"
 )
 
 func TestRunFlags(t *testing.T) {

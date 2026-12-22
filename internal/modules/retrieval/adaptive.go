@@ -7,13 +7,13 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/sukanemoero/booeluo/internal/core/jobs"
-	"github.com/sukanemoero/booeluo/internal/core/knowledge"
-	"github.com/sukanemoero/booeluo/internal/core/transfer"
-	"github.com/sukanemoero/booeluo/internal/core/vectors"
-	"github.com/sukanemoero/booeluo/internal/modules/constraints"
-	"github.com/sukanemoero/booeluo/internal/modules/queryplan"
-	"github.com/sukanemoero/booeluo/internal/modules/scoring"
+	"github.com/sukanemoero/booeluo-backend/internal/core/jobs"
+	"github.com/sukanemoero/booeluo-backend/internal/core/knowledge"
+	"github.com/sukanemoero/booeluo-backend/internal/core/transfer"
+	"github.com/sukanemoero/booeluo-backend/internal/core/vectors"
+	"github.com/sukanemoero/booeluo-backend/internal/modules/constraints"
+	"github.com/sukanemoero/booeluo-backend/internal/modules/queryplan"
+	"github.com/sukanemoero/booeluo-backend/internal/modules/scoring"
 )
 
 // AdaptiveCatalog publishes local, served representation bindings, not

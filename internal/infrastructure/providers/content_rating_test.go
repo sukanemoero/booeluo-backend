@@ -3,7 +3,7 @@ package providers
 import (
 	"testing"
 
-	"github.com/sukanemoero/booeluo/internal/core/contentrating"
+	"github.com/sukanemoero/booeluo-backend/internal/core/contentrating"
 )
 
 func TestIndependentContentRatingContract(t *testing.T) {

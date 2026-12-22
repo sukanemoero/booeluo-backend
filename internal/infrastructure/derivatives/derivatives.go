@@ -10,10 +10,10 @@ import (
 	"errors"
 	"fmt"
 
-	"github.com/sukanemoero/booeluo/internal/core/content"
-	"github.com/sukanemoero/booeluo/internal/core/jobs"
-	"github.com/sukanemoero/booeluo/internal/infrastructure/artifactfs"
-	"github.com/sukanemoero/booeluo/internal/modules/providerstep"
+	"github.com/sukanemoero/booeluo-backend/internal/core/content"
+	"github.com/sukanemoero/booeluo-backend/internal/core/jobs"
+	"github.com/sukanemoero/booeluo-backend/internal/infrastructure/artifactfs"
+	"github.com/sukanemoero/booeluo-backend/internal/modules/providerstep"
 )
 
 // WholeProfile is the preprocessing profile of the remote-model input.

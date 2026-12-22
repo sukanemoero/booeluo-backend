@@ -30,7 +30,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/sukanemoero/booeluo/internal/core/jobs"
+	"github.com/sukanemoero/booeluo-backend/internal/core/jobs"
 )
 
 // SchemaVersion is the dispatch envelope version produced by this code.

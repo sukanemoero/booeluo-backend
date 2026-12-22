@@ -37,8 +37,8 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 
-	"github.com/sukanemoero/booeluo/internal/core/config"
-	"github.com/sukanemoero/booeluo/internal/core/jobs"
+	"github.com/sukanemoero/booeluo-backend/internal/core/config"
+	"github.com/sukanemoero/booeluo-backend/internal/core/jobs"
 )
 
 // PoolConfig builds a bounded pgx pool configuration from validated

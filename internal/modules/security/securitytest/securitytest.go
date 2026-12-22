@@ -8,8 +8,8 @@ import (
 	"crypto/sha256"
 	"sync/atomic"
 
-	"github.com/sukanemoero/booeluo/internal/core/jobs"
-	"github.com/sukanemoero/booeluo/internal/core/uploadsec"
+	"github.com/sukanemoero/booeluo-backend/internal/core/jobs"
+	"github.com/sukanemoero/booeluo-backend/internal/core/uploadsec"
 )
 
 // PassGate passes every subject whose bytes match its digest and size.

@@ -10,11 +10,11 @@ import (
 	"fmt"
 	"slices"
 
-	"github.com/sukanemoero/booeluo/internal/core/content"
-	"github.com/sukanemoero/booeluo/internal/core/jobs"
-	"github.com/sukanemoero/booeluo/internal/core/knowledge"
-	"github.com/sukanemoero/booeluo/internal/core/provider"
-	"github.com/sukanemoero/booeluo/internal/modules/semantic"
+	"github.com/sukanemoero/booeluo-backend/internal/core/content"
+	"github.com/sukanemoero/booeluo-backend/internal/core/jobs"
+	"github.com/sukanemoero/booeluo-backend/internal/core/knowledge"
+	"github.com/sukanemoero/booeluo-backend/internal/core/provider"
+	"github.com/sukanemoero/booeluo-backend/internal/modules/semantic"
 )
 
 const (

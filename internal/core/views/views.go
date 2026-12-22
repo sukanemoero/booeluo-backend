@@ -9,7 +9,7 @@ package views
 import (
 	"time"
 
-	"github.com/sukanemoero/booeluo/internal/core/contentrating"
+	"github.com/sukanemoero/booeluo-backend/internal/core/contentrating"
 )
 
 // ---- Booru links ----------------------------------------------------------------

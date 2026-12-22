@@ -7,11 +7,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/sukanemoero/booeluo/internal/core/health"
-	"github.com/sukanemoero/booeluo/internal/core/heartbeat"
-	"github.com/sukanemoero/booeluo/internal/core/jobs"
-	"github.com/sukanemoero/booeluo/internal/infrastructure/postgres"
-	rtheartbeat "github.com/sukanemoero/booeluo/internal/runtime/heartbeat"
+	"github.com/sukanemoero/booeluo-backend/internal/core/health"
+	"github.com/sukanemoero/booeluo-backend/internal/core/heartbeat"
+	"github.com/sukanemoero/booeluo-backend/internal/core/jobs"
+	"github.com/sukanemoero/booeluo-backend/internal/infrastructure/postgres"
+	rtheartbeat "github.com/sukanemoero/booeluo-backend/internal/runtime/heartbeat"
 )
 
 // roleSim runs a real heartbeat writer for one simulated role process

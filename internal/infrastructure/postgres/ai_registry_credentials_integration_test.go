@@ -5,9 +5,9 @@ import (
 	"errors"
 	"testing"
 
-	"github.com/sukanemoero/booeluo/internal/core/airegistry"
-	"github.com/sukanemoero/booeluo/internal/core/secrets"
-	"github.com/sukanemoero/booeluo/internal/infrastructure/aicredentials"
+	"github.com/sukanemoero/booeluo-backend/internal/core/airegistry"
+	"github.com/sukanemoero/booeluo-backend/internal/core/secrets"
+	"github.com/sukanemoero/booeluo-backend/internal/infrastructure/aicredentials"
 )
 
 func TestIntegrationAIRegistryCredentials(t *testing.T){

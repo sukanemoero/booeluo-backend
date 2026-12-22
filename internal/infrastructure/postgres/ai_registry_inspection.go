@@ -2,7 +2,7 @@ package postgres
 
 import (
 	"context"
-	"github.com/sukanemoero/booeluo/internal/core/airegistry"
+	"github.com/sukanemoero/booeluo-backend/internal/core/airegistry"
 )
 
 func(s *AIRegistryDraftStore) ListRevisions(ctx context.Context,k airegistry.Kind,id string,before int64,limit int)(airegistry.RevisionPage,error){

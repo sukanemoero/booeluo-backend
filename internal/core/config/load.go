@@ -12,7 +12,7 @@ import (
 
 	"go.yaml.in/yaml/v3"
 
-	"github.com/sukanemoero/booeluo/internal/core/secrets"
+	"github.com/sukanemoero/booeluo-backend/internal/core/secrets"
 )
 
 // EnvPrefix is the prefix of every environment variable read by Load.

@@ -4,8 +4,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/sukanemoero/booeluo/internal/core/health"
-	"github.com/sukanemoero/booeluo/internal/infrastructure/natsjs"
+	"github.com/sukanemoero/booeluo-backend/internal/core/health"
+	"github.com/sukanemoero/booeluo-backend/internal/infrastructure/natsjs"
 )
 
 func TestIntegrationHealthChecks(t *testing.T) {

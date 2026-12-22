@@ -9,10 +9,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/sukanemoero/booeluo/internal/core/content"
-	"github.com/sukanemoero/booeluo/internal/infrastructure/imagebox"
-	"github.com/sukanemoero/booeluo/internal/infrastructure/imaging"
-	it "github.com/sukanemoero/booeluo/internal/infrastructure/imaging/imagingtest"
+	"github.com/sukanemoero/booeluo-backend/internal/core/content"
+	"github.com/sukanemoero/booeluo-backend/internal/infrastructure/imagebox"
+	"github.com/sukanemoero/booeluo-backend/internal/infrastructure/imaging"
+	it "github.com/sukanemoero/booeluo-backend/internal/infrastructure/imaging/imagingtest"
 )
 
 func TestMain(m *testing.M) {

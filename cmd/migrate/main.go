@@ -61,14 +61,14 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/sukanemoero/booeluo/internal/core/config"
-	"github.com/sukanemoero/booeluo/internal/core/jobs"
-	"github.com/sukanemoero/booeluo/internal/core/logging"
-	"github.com/sukanemoero/booeluo/internal/infrastructure/fixturefs"
-	"github.com/sukanemoero/booeluo/internal/infrastructure/natsjs"
-	"github.com/sukanemoero/booeluo/internal/infrastructure/postgres"
-	"github.com/sukanemoero/booeluo/internal/modules/aiwire"
-	"github.com/sukanemoero/booeluo/internal/modules/embedding/mock"
+	"github.com/sukanemoero/booeluo-backend/internal/core/config"
+	"github.com/sukanemoero/booeluo-backend/internal/core/jobs"
+	"github.com/sukanemoero/booeluo-backend/internal/core/logging"
+	"github.com/sukanemoero/booeluo-backend/internal/infrastructure/fixturefs"
+	"github.com/sukanemoero/booeluo-backend/internal/infrastructure/natsjs"
+	"github.com/sukanemoero/booeluo-backend/internal/infrastructure/postgres"
+	"github.com/sukanemoero/booeluo-backend/internal/modules/aiwire"
+	"github.com/sukanemoero/booeluo-backend/internal/modules/embedding/mock"
 )
 
 type stringList []string

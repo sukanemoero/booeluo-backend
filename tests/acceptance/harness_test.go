@@ -46,8 +46,8 @@ import (
 	"github.com/nats-io/nats.go"
 	"github.com/nats-io/nats.go/jetstream"
 
-	"github.com/sukanemoero/booeluo/internal/infrastructure/natsjs"
-	"github.com/sukanemoero/booeluo/internal/infrastructure/postgres"
+	"github.com/sukanemoero/booeluo-backend/internal/infrastructure/natsjs"
+	"github.com/sukanemoero/booeluo-backend/internal/infrastructure/postgres"
 )
 
 var roles = []string{"migrate", "api", "coordinator", "outbox", "worker-embedding"}

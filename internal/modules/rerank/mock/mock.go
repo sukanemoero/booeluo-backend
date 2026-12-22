@@ -10,7 +10,7 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/sukanemoero/booeluo/internal/modules/rerank"
+	"github.com/sukanemoero/booeluo-backend/internal/modules/rerank"
 )
 
 // Reranker is the mock port.

@@ -35,7 +35,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/sukanemoero/booeluo/internal/core/booru"
+	"github.com/sukanemoero/booeluo-backend/internal/core/booru"
 )
 
 // ErrPreconditionFailed reports that the writeback guard refused an update

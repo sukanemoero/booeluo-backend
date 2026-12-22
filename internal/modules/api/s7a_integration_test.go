@@ -10,11 +10,11 @@ import (
 	"net/http"
 	"testing"
 
-	"github.com/sukanemoero/booeluo/internal/core/media"
-	"github.com/sukanemoero/booeluo/internal/infrastructure/postgres"
-	"github.com/sukanemoero/booeluo/internal/infrastructure/staging"
-	"github.com/sukanemoero/booeluo/internal/modules/api"
-	"github.com/sukanemoero/booeluo/internal/modules/embedding/mock"
+	"github.com/sukanemoero/booeluo-backend/internal/core/media"
+	"github.com/sukanemoero/booeluo-backend/internal/infrastructure/postgres"
+	"github.com/sukanemoero/booeluo-backend/internal/infrastructure/staging"
+	"github.com/sukanemoero/booeluo-backend/internal/modules/api"
+	"github.com/sukanemoero/booeluo-backend/internal/modules/embedding/mock"
 )
 
 func TestIntegrationUploadBatchReceipts(t *testing.T) {

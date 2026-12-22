@@ -14,7 +14,7 @@ import (
 	"io"
 	"os"
 
-	"github.com/sukanemoero/booeluo/internal/core/jobs"
+	"github.com/sukanemoero/booeluo-backend/internal/core/jobs"
 )
 
 // DefaultMaxBytes is the default fixture size bound.

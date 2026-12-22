@@ -13,8 +13,8 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/sukanemoero/booeluo/internal/core/booru"
-	"github.com/sukanemoero/booeluo/internal/infrastructure/moebooru/clienttest"
+	"github.com/sukanemoero/booeluo-backend/internal/core/booru"
+	"github.com/sukanemoero/booeluo-backend/internal/infrastructure/moebooru/clienttest"
 )
 
 func TestLiveBrowse(t *testing.T) {

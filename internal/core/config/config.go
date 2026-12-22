@@ -26,8 +26,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/sukanemoero/booeluo/internal/core/jobs"
-	"github.com/sukanemoero/booeluo/internal/core/secrets"
+	"github.com/sukanemoero/booeluo-backend/internal/core/jobs"
+	"github.com/sukanemoero/booeluo-backend/internal/core/secrets"
 )
 
 // Role identifies the long-running or one-shot process a binary implements.

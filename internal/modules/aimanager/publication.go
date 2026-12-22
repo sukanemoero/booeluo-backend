@@ -2,7 +2,7 @@ package aimanager
 
 import (
     "context"
-    "github.com/sukanemoero/booeluo/internal/core/airegistry"
+    "github.com/sukanemoero/booeluo-backend/internal/core/airegistry"
 )
 
 func(s *Configurations) EnablePublication(enabled bool){s.publicationEnabled=enabled}

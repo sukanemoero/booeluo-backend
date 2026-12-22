@@ -7,14 +7,14 @@ import (
 	"testing"
 	"time"
 
-	"github.com/sukanemoero/booeluo/internal/core/content"
-	"github.com/sukanemoero/booeluo/internal/core/contentrating"
-	"github.com/sukanemoero/booeluo/internal/core/evidence"
-	"github.com/sukanemoero/booeluo/internal/core/knowledge"
-	"github.com/sukanemoero/booeluo/internal/core/provider"
-	"github.com/sukanemoero/booeluo/internal/modules/embedding"
-	"github.com/sukanemoero/booeluo/internal/modules/semantic"
-	"github.com/sukanemoero/booeluo/internal/modules/vision"
+	"github.com/sukanemoero/booeluo-backend/internal/core/content"
+	"github.com/sukanemoero/booeluo-backend/internal/core/contentrating"
+	"github.com/sukanemoero/booeluo-backend/internal/core/evidence"
+	"github.com/sukanemoero/booeluo-backend/internal/core/knowledge"
+	"github.com/sukanemoero/booeluo-backend/internal/core/provider"
+	"github.com/sukanemoero/booeluo-backend/internal/modules/embedding"
+	"github.com/sukanemoero/booeluo-backend/internal/modules/semantic"
+	"github.com/sukanemoero/booeluo-backend/internal/modules/vision"
 )
 
 // Exercise the actual observation binder, fusion, snapshot serialization and

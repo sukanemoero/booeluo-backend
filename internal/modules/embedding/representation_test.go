@@ -6,9 +6,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/sukanemoero/booeluo/internal/core/evidence"
-	"github.com/sukanemoero/booeluo/internal/core/provider"
-	"github.com/sukanemoero/booeluo/internal/modules/semantic"
+	"github.com/sukanemoero/booeluo-backend/internal/core/evidence"
+	"github.com/sukanemoero/booeluo-backend/internal/core/provider"
+	"github.com/sukanemoero/booeluo-backend/internal/modules/semantic"
 )
 
 func representationFixture(t *testing.T) semantic.Content {

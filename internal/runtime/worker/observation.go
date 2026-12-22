@@ -5,7 +5,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/sukanemoero/booeluo/internal/core/jobs"
+	"github.com/sukanemoero/booeluo-backend/internal/core/jobs"
 )
 
 // Optional store port. Existing fake/local handlers remain supported and

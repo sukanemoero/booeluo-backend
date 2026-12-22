@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/sukanemoero/booeluo/internal/core/config"
+	"github.com/sukanemoero/booeluo-backend/internal/core/config"
 )
 
 // TLS integration tests against a PostgreSQL server with TLS enabled.

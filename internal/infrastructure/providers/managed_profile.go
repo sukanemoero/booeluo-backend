@@ -1,9 +1,9 @@
 package providers
 
 import (
-	"github.com/sukanemoero/booeluo/internal/core/airegistry"
-	"github.com/sukanemoero/booeluo/internal/core/jobs"
-	"github.com/sukanemoero/booeluo/internal/infrastructure/aiendpoint"
+	"github.com/sukanemoero/booeluo-backend/internal/core/airegistry"
+	"github.com/sukanemoero/booeluo-backend/internal/core/jobs"
+	"github.com/sukanemoero/booeluo-backend/internal/infrastructure/aiendpoint"
 )
 
 // ManagedCapabilities maps a binding declaration to request shapes. This

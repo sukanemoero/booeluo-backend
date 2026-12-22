@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"math"
 
-	coreattr "github.com/sukanemoero/booeluo/internal/core/attributes"
+	coreattr "github.com/sukanemoero/booeluo-backend/internal/core/attributes"
 )
 
 // PolicyVersion names the classification rules below. The thresholds are

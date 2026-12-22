@@ -17,7 +17,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/sukanemoero/booeluo/internal/core/provider"
+	"github.com/sukanemoero/booeluo-backend/internal/core/provider"
 )
 
 func TestMutualTLS(t *testing.T) {

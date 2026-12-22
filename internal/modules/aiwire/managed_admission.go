@@ -6,9 +6,9 @@ import (
     "fmt"
     "slices"
 
-    "github.com/sukanemoero/booeluo/internal/core/airegistry"
-    "github.com/sukanemoero/booeluo/internal/core/jobs"
-    "github.com/sukanemoero/booeluo/internal/infrastructure/budget"
+    "github.com/sukanemoero/booeluo-backend/internal/core/airegistry"
+    "github.com/sukanemoero/booeluo-backend/internal/core/jobs"
+    "github.com/sukanemoero/booeluo-backend/internal/infrastructure/budget"
 )
 
 // ResolveBinding selects from one immutable release. Every eligible

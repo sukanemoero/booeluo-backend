@@ -1,6 +1,6 @@
 package providers
 
-import "github.com/sukanemoero/booeluo/internal/core/contentrating"
+import "github.com/sukanemoero/booeluo-backend/internal/core/contentrating"
 
 const visionContentRatingPromptID = "booeluo-vision-v3-content-rating-v1"
 

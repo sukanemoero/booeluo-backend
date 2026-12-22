@@ -26,8 +26,8 @@ import (
 	"fmt"
 	"log/slog"
 
-	"github.com/sukanemoero/booeluo/internal/core/jobs"
-	"github.com/sukanemoero/booeluo/internal/runtime/worker"
+	"github.com/sukanemoero/booeluo-backend/internal/core/jobs"
+	"github.com/sukanemoero/booeluo-backend/internal/runtime/worker"
 )
 
 // AssetReader reads an asset revision (implemented by

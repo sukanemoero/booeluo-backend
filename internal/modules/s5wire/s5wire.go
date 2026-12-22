@@ -23,13 +23,13 @@ import (
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
-	"github.com/sukanemoero/booeluo/internal/core/config"
-	"github.com/sukanemoero/booeluo/internal/infrastructure/moebooru"
-	"github.com/sukanemoero/booeluo/internal/modules/lifecycle"
-	lcpg "github.com/sukanemoero/booeluo/internal/modules/lifecycle/pgstore"
-	"github.com/sukanemoero/booeluo/internal/modules/writeback"
-	"github.com/sukanemoero/booeluo/internal/modules/writeback/booruport"
-	wbpg "github.com/sukanemoero/booeluo/internal/modules/writeback/pgstore"
+	"github.com/sukanemoero/booeluo-backend/internal/core/config"
+	"github.com/sukanemoero/booeluo-backend/internal/infrastructure/moebooru"
+	"github.com/sukanemoero/booeluo-backend/internal/modules/lifecycle"
+	lcpg "github.com/sukanemoero/booeluo-backend/internal/modules/lifecycle/pgstore"
+	"github.com/sukanemoero/booeluo-backend/internal/modules/writeback"
+	"github.com/sukanemoero/booeluo-backend/internal/modules/writeback/booruport"
+	wbpg "github.com/sukanemoero/booeluo-backend/internal/modules/writeback/pgstore"
 )
 
 // WritebackOptions maps the writeback section.

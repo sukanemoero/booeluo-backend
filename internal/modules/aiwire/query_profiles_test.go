@@ -3,9 +3,9 @@ package aiwire
 import (
 	"testing"
 
-	"github.com/sukanemoero/booeluo/internal/core/jobs"
-	"github.com/sukanemoero/booeluo/internal/infrastructure/budget"
-	"github.com/sukanemoero/booeluo/internal/infrastructure/providers"
+	"github.com/sukanemoero/booeluo-backend/internal/core/jobs"
+	"github.com/sukanemoero/booeluo-backend/internal/infrastructure/budget"
+	"github.com/sukanemoero/booeluo-backend/internal/infrastructure/providers"
 )
 
 func TestServesQueryProfileChecksVisualAndRepresentationBindings(t *testing.T) {

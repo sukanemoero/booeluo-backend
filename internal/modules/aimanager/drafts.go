@@ -5,8 +5,8 @@ package aimanager
 import (
 	"context"
 
-	"github.com/sukanemoero/booeluo/internal/core/airegistry"
-	"github.com/sukanemoero/booeluo/internal/infrastructure/aiendpoint"
+	"github.com/sukanemoero/booeluo-backend/internal/core/airegistry"
+	"github.com/sukanemoero/booeluo-backend/internal/infrastructure/aiendpoint"
 )
 
 // Drafts wraps the persistence port with deployment-owned endpoint policy.

@@ -4,8 +4,8 @@ import (
 	"context"
 	"fmt"
 
-	"github.com/sukanemoero/booeluo/internal/core/jobs"
-	"github.com/sukanemoero/booeluo/internal/infrastructure/fixturefs"
+	"github.com/sukanemoero/booeluo-backend/internal/core/jobs"
+	"github.com/sukanemoero/booeluo-backend/internal/infrastructure/fixturefs"
 )
 
 // stagedInputs reads staged_upload inputs from the staging root through

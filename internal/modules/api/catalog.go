@@ -11,7 +11,7 @@ import (
 	"context"
 	"net/http"
 
-	"github.com/sukanemoero/booeluo/internal/core/views"
+	"github.com/sukanemoero/booeluo-backend/internal/core/views"
 )
 
 // SearchCatalogStore reads the search catalog (postgres.ViewStore).

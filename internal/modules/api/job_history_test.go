@@ -3,7 +3,7 @@ package api
 import (
 	"testing"
 
-	"github.com/sukanemoero/booeluo/internal/core/jobs"
+	"github.com/sukanemoero/booeluo-backend/internal/core/jobs"
 )
 
 func TestAssetScopedJobHistory(t *testing.T) {

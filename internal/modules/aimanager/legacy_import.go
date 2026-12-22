@@ -15,16 +15,16 @@ import (
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
-	"github.com/sukanemoero/booeluo/internal/core/airegistry"
-	"github.com/sukanemoero/booeluo/internal/core/content"
-	"github.com/sukanemoero/booeluo/internal/core/jobs"
-	"github.com/sukanemoero/booeluo/internal/core/secrets"
-	"github.com/sukanemoero/booeluo/internal/infrastructure/aicredentials"
-	"github.com/sukanemoero/booeluo/internal/infrastructure/aiendpoint"
-	"github.com/sukanemoero/booeluo/internal/infrastructure/budget"
-	"github.com/sukanemoero/booeluo/internal/infrastructure/postgres"
-	"github.com/sukanemoero/booeluo/internal/infrastructure/providers"
-	"github.com/sukanemoero/booeluo/internal/modules/aiwire"
+	"github.com/sukanemoero/booeluo-backend/internal/core/airegistry"
+	"github.com/sukanemoero/booeluo-backend/internal/core/content"
+	"github.com/sukanemoero/booeluo-backend/internal/core/jobs"
+	"github.com/sukanemoero/booeluo-backend/internal/core/secrets"
+	"github.com/sukanemoero/booeluo-backend/internal/infrastructure/aicredentials"
+	"github.com/sukanemoero/booeluo-backend/internal/infrastructure/aiendpoint"
+	"github.com/sukanemoero/booeluo-backend/internal/infrastructure/budget"
+	"github.com/sukanemoero/booeluo-backend/internal/infrastructure/postgres"
+	"github.com/sukanemoero/booeluo-backend/internal/infrastructure/providers"
+	"github.com/sukanemoero/booeluo-backend/internal/modules/aiwire"
 )
 
 // LegacyImportPlan is a credential-free, deterministic review of the

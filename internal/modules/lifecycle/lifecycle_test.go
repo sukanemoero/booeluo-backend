@@ -13,11 +13,11 @@ import (
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
-	"github.com/sukanemoero/booeluo/internal/core/booru"
-	"github.com/sukanemoero/booeluo/internal/infrastructure/moebooru/mock"
-	"github.com/sukanemoero/booeluo/internal/modules/lifecycle"
-	"github.com/sukanemoero/booeluo/internal/modules/lifecycle/pgstore"
-	"github.com/sukanemoero/booeluo/internal/modules/writeback/wbtest"
+	"github.com/sukanemoero/booeluo-backend/internal/core/booru"
+	"github.com/sukanemoero/booeluo-backend/internal/infrastructure/moebooru/mock"
+	"github.com/sukanemoero/booeluo-backend/internal/modules/lifecycle"
+	"github.com/sukanemoero/booeluo-backend/internal/modules/lifecycle/pgstore"
+	"github.com/sukanemoero/booeluo-backend/internal/modules/writeback/wbtest"
 )
 
 // ---- pure decisions ---------------------------------------------------------

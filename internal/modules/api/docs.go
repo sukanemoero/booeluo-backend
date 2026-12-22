@@ -6,7 +6,7 @@ import (
 	"net/http"
 	"strings"
 
-	openapispec "github.com/sukanemoero/booeluo/api"
+	openapispec "github.com/sukanemoero/booeluo-backend/api"
 )
 
 // DocsOptions controls only the embedded documentation client. It does not

@@ -7,9 +7,9 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/sukanemoero/booeluo/internal/core/jobs"
-	"github.com/sukanemoero/booeluo/internal/core/messaging"
-	"github.com/sukanemoero/booeluo/internal/core/secrets"
+	"github.com/sukanemoero/booeluo-backend/internal/core/jobs"
+	"github.com/sukanemoero/booeluo-backend/internal/core/messaging"
+	"github.com/sukanemoero/booeluo-backend/internal/core/secrets"
 )
 
 // Named NATS JetStream backends (S2 runtime proposal; additive).

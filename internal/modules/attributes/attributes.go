@@ -35,12 +35,12 @@ import (
 	"io"
 	"log/slog"
 
-	coreattr "github.com/sukanemoero/booeluo/internal/core/attributes"
-	"github.com/sukanemoero/booeluo/internal/core/booru"
-	"github.com/sukanemoero/booeluo/internal/core/content"
-	"github.com/sukanemoero/booeluo/internal/core/jobs"
-	"github.com/sukanemoero/booeluo/internal/infrastructure/imagebox"
-	"github.com/sukanemoero/booeluo/internal/runtime/worker"
+	coreattr "github.com/sukanemoero/booeluo-backend/internal/core/attributes"
+	"github.com/sukanemoero/booeluo-backend/internal/core/booru"
+	"github.com/sukanemoero/booeluo-backend/internal/core/content"
+	"github.com/sukanemoero/booeluo-backend/internal/core/jobs"
+	"github.com/sukanemoero/booeluo-backend/internal/infrastructure/imagebox"
+	"github.com/sukanemoero/booeluo-backend/internal/runtime/worker"
 )
 
 // Port types (internal/core/attributes).

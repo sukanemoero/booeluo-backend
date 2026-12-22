@@ -46,8 +46,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/sukanemoero/booeluo/internal/core/booru"
-	"github.com/sukanemoero/booeluo/internal/infrastructure/moebooru"
+	"github.com/sukanemoero/booeluo-backend/internal/core/booru"
+	"github.com/sukanemoero/booeluo-backend/internal/infrastructure/moebooru"
 )
 
 // Epoch is the creation time of post 0; post N is created at Epoch+N s.

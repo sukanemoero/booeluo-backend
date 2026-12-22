@@ -3,8 +3,8 @@ package semantic
 import (
 	"slices"
 
-	"github.com/sukanemoero/booeluo/internal/core/contentrating"
-	"github.com/sukanemoero/booeluo/internal/core/evidence"
+	"github.com/sukanemoero/booeluo-backend/internal/core/contentrating"
+	"github.com/sukanemoero/booeluo-backend/internal/core/evidence"
 )
 
 // retainRatingProvenance is called only after the current rating request,

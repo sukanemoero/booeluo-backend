@@ -3,7 +3,7 @@ package postgres
 import (
 	"testing"
 
-	"github.com/sukanemoero/booeluo/internal/core/comparison"
+	"github.com/sukanemoero/booeluo-backend/internal/core/comparison"
 )
 
 func TestPairState(t *testing.T) {

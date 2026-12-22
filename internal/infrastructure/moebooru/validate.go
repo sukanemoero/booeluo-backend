@@ -8,7 +8,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
-	"github.com/sukanemoero/booeluo/internal/core/booru"
+	"github.com/sukanemoero/booeluo-backend/internal/core/booru"
 )
 
 // Limits of upload fields checked before anything is sent.

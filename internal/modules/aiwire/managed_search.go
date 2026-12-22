@@ -5,12 +5,12 @@ import (
     "slices"
     "time"
 
-    "github.com/sukanemoero/booeluo/internal/core/airegistry"
-    "github.com/sukanemoero/booeluo/internal/core/jobs"
-    "github.com/sukanemoero/booeluo/internal/core/knowledge"
-    "github.com/sukanemoero/booeluo/internal/core/transfer"
-    "github.com/sukanemoero/booeluo/internal/core/vectors"
-    "github.com/sukanemoero/booeluo/internal/modules/rerank"
+    "github.com/sukanemoero/booeluo-backend/internal/core/airegistry"
+    "github.com/sukanemoero/booeluo-backend/internal/core/jobs"
+    "github.com/sukanemoero/booeluo-backend/internal/core/knowledge"
+    "github.com/sukanemoero/booeluo-backend/internal/core/transfer"
+    "github.com/sukanemoero/booeluo-backend/internal/core/vectors"
+    "github.com/sukanemoero/booeluo-backend/internal/modules/rerank"
 )
 
 // ManagedSearch reuses the guarded query and rerank adapter ports. It

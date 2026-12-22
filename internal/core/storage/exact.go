@@ -4,7 +4,7 @@ import (
 	"context"
 	"errors"
 
-	"github.com/sukanemoero/booeluo/internal/core/jobs"
+	"github.com/sukanemoero/booeluo-backend/internal/core/jobs"
 )
 
 var ErrExactBusy=errors.New("another exact upload operation is unresolved or active")

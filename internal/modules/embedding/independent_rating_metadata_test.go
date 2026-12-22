@@ -8,13 +8,13 @@ import (
 	"testing"
 	"time"
 
-	"github.com/sukanemoero/booeluo/internal/core/content"
-	"github.com/sukanemoero/booeluo/internal/core/contentrating"
-	"github.com/sukanemoero/booeluo/internal/core/evidence"
-	"github.com/sukanemoero/booeluo/internal/core/knowledge"
-	ratingmodule "github.com/sukanemoero/booeluo/internal/modules/contentrating"
-	"github.com/sukanemoero/booeluo/internal/modules/embedding"
-	"github.com/sukanemoero/booeluo/internal/modules/semantic"
+	"github.com/sukanemoero/booeluo-backend/internal/core/content"
+	"github.com/sukanemoero/booeluo-backend/internal/core/contentrating"
+	"github.com/sukanemoero/booeluo-backend/internal/core/evidence"
+	"github.com/sukanemoero/booeluo-backend/internal/core/knowledge"
+	ratingmodule "github.com/sukanemoero/booeluo-backend/internal/modules/contentrating"
+	"github.com/sukanemoero/booeluo-backend/internal/modules/embedding"
+	"github.com/sukanemoero/booeluo-backend/internal/modules/semantic"
 )
 
 // The real independent observation binder through fusion, snapshot JSON,

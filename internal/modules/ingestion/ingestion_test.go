@@ -15,15 +15,15 @@ import (
 	"testing"
 	"time"
 
-	"github.com/sukanemoero/booeluo/internal/core/booru"
-	"github.com/sukanemoero/booeluo/internal/core/jobs"
-	"github.com/sukanemoero/booeluo/internal/core/storage"
-	"github.com/sukanemoero/booeluo/internal/core/uploadsec"
-	"github.com/sukanemoero/booeluo/internal/infrastructure/moebooru/clienttest"
-	"github.com/sukanemoero/booeluo/internal/infrastructure/moebooru/mock"
-	"github.com/sukanemoero/booeluo/internal/modules/ingestion"
-	"github.com/sukanemoero/booeluo/internal/modules/ingestion/storetest"
-	"github.com/sukanemoero/booeluo/internal/runtime/worker"
+	"github.com/sukanemoero/booeluo-backend/internal/core/booru"
+	"github.com/sukanemoero/booeluo-backend/internal/core/jobs"
+	"github.com/sukanemoero/booeluo-backend/internal/core/storage"
+	"github.com/sukanemoero/booeluo-backend/internal/core/uploadsec"
+	"github.com/sukanemoero/booeluo-backend/internal/infrastructure/moebooru/clienttest"
+	"github.com/sukanemoero/booeluo-backend/internal/infrastructure/moebooru/mock"
+	"github.com/sukanemoero/booeluo-backend/internal/modules/ingestion"
+	"github.com/sukanemoero/booeluo-backend/internal/modules/ingestion/storetest"
+	"github.com/sukanemoero/booeluo-backend/internal/runtime/worker"
 )
 
 const (

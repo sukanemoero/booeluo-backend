@@ -12,12 +12,12 @@ import (
 	"testing"
 	"time"
 
-	"github.com/sukanemoero/booeluo/internal/core/jobs"
-	"github.com/sukanemoero/booeluo/internal/core/malware"
-	"github.com/sukanemoero/booeluo/internal/infrastructure/imagebox"
-	"github.com/sukanemoero/booeluo/internal/infrastructure/imaging"
-	it "github.com/sukanemoero/booeluo/internal/infrastructure/imaging/imagingtest"
-	"github.com/sukanemoero/booeluo/internal/modules/security"
+	"github.com/sukanemoero/booeluo-backend/internal/core/jobs"
+	"github.com/sukanemoero/booeluo-backend/internal/core/malware"
+	"github.com/sukanemoero/booeluo-backend/internal/infrastructure/imagebox"
+	"github.com/sukanemoero/booeluo-backend/internal/infrastructure/imaging"
+	it "github.com/sukanemoero/booeluo-backend/internal/infrastructure/imaging/imagingtest"
+	"github.com/sukanemoero/booeluo-backend/internal/modules/security"
 )
 
 func TestMain(m *testing.M) {

@@ -10,8 +10,8 @@ import (
 	"math/big"
 	"strconv"
 
-	"github.com/sukanemoero/booeluo/internal/core/jobs"
-	"github.com/sukanemoero/booeluo/internal/core/provider"
+	"github.com/sukanemoero/booeluo-backend/internal/core/jobs"
+	"github.com/sukanemoero/booeluo-backend/internal/core/provider"
 )
 
 // EmbeddingConfig configures the embeddings adapter.

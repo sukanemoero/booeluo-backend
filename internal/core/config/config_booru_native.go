@@ -7,7 +7,7 @@ import (
 	"os"
 	"strconv"
 
-	"github.com/sukanemoero/booeluo/internal/core/secrets"
+	"github.com/sukanemoero/booeluo-backend/internal/core/secrets"
 )
 
 // booruMigrationPostgresPath is the YAML path of the native migration block.

@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/sukanemoero/booeluo/internal/core/rootconfig"
+	"github.com/sukanemoero/booeluo-backend/internal/core/rootconfig"
 )
 
 func TestConfigAndPlanShareSettings(t *testing.T) {

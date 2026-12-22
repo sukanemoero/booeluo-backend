@@ -4,8 +4,8 @@ import (
 	"context"
 	"net/http"
 
-	"github.com/sukanemoero/booeluo/internal/core/jobs"
-	"github.com/sukanemoero/booeluo/internal/core/views"
+	"github.com/sukanemoero/booeluo-backend/internal/core/jobs"
+	"github.com/sukanemoero/booeluo-backend/internal/core/views"
 )
 
 // AIStatusSource reports the AI capabilities, search defaults and budget

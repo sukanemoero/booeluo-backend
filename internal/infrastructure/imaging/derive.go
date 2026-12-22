@@ -14,7 +14,7 @@ import (
 	"math"
 	"slices"
 
-	"github.com/sukanemoero/booeluo/internal/core/content"
+	"github.com/sukanemoero/booeluo-backend/internal/core/content"
 )
 
 // ResizeVersion names the resampling method: an exact area-average (box)

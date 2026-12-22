@@ -6,7 +6,7 @@ import (
 	"fmt"
 	"io"
 
-	"github.com/sukanemoero/booeluo/internal/core/provider"
+	"github.com/sukanemoero/booeluo-backend/internal/core/provider"
 )
 
 // Vision v2 is opt-in; changing the schema or prompt requires a fresh

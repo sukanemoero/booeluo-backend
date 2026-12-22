@@ -45,18 +45,18 @@ import (
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
-	"github.com/sukanemoero/booeluo/internal/core/config"
-	"github.com/sukanemoero/booeluo/internal/core/events"
-	corehealth "github.com/sukanemoero/booeluo/internal/core/health"
-	coreheartbeat "github.com/sukanemoero/booeluo/internal/core/heartbeat"
-	"github.com/sukanemoero/booeluo/internal/core/lifecycle"
-	"github.com/sukanemoero/booeluo/internal/core/logging"
-	"github.com/sukanemoero/booeluo/internal/core/messaging"
-	"github.com/sukanemoero/booeluo/internal/infrastructure/natsjs"
-	"github.com/sukanemoero/booeluo/internal/infrastructure/postgres"
-	"github.com/sukanemoero/booeluo/internal/modules/outbox"
-	"github.com/sukanemoero/booeluo/internal/runtime/health"
-	"github.com/sukanemoero/booeluo/internal/runtime/heartbeat"
+	"github.com/sukanemoero/booeluo-backend/internal/core/config"
+	"github.com/sukanemoero/booeluo-backend/internal/core/events"
+	corehealth "github.com/sukanemoero/booeluo-backend/internal/core/health"
+	coreheartbeat "github.com/sukanemoero/booeluo-backend/internal/core/heartbeat"
+	"github.com/sukanemoero/booeluo-backend/internal/core/lifecycle"
+	"github.com/sukanemoero/booeluo-backend/internal/core/logging"
+	"github.com/sukanemoero/booeluo-backend/internal/core/messaging"
+	"github.com/sukanemoero/booeluo-backend/internal/infrastructure/natsjs"
+	"github.com/sukanemoero/booeluo-backend/internal/infrastructure/postgres"
+	"github.com/sukanemoero/booeluo-backend/internal/modules/outbox"
+	"github.com/sukanemoero/booeluo-backend/internal/runtime/health"
+	"github.com/sukanemoero/booeluo-backend/internal/runtime/heartbeat"
 )
 
 // storeTimeout bounds each database call for a claimed row, including the

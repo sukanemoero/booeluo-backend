@@ -2,7 +2,7 @@ package postgres
 
 import (
     "context"
-    "github.com/sukanemoero/booeluo/internal/core/airegistry"
+    "github.com/sukanemoero/booeluo-backend/internal/core/airegistry"
 )
 
 // PublishedManagedBinding excludes never-activated candidates. Historical

@@ -24,7 +24,7 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/sukanemoero/booeluo/internal/core/jobs"
+	"github.com/sukanemoero/booeluo-backend/internal/core/jobs"
 )
 
 // ScopeExternalModel approves sending image bytes to an external model

@@ -7,7 +7,7 @@ import (
 	"image"
 	"image/png"
 
-	"github.com/sukanemoero/booeluo/internal/core/content"
+	"github.com/sukanemoero/booeluo-backend/internal/core/content"
 )
 
 // VerifiedImage is the exact source and structural inspection returned by

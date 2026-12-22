@@ -14,8 +14,8 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/sukanemoero/booeluo/internal/core/airegistry"
-	"github.com/sukanemoero/booeluo/internal/core/secrets"
+	"github.com/sukanemoero/booeluo-backend/internal/core/airegistry"
+	"github.com/sukanemoero/booeluo-backend/internal/core/secrets"
 )
 
 type Cipher struct {

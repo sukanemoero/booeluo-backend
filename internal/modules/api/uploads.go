@@ -15,10 +15,10 @@ import (
 	"sync"
 	"time"
 
-	"github.com/sukanemoero/booeluo/internal/core/jobs"
-    "github.com/sukanemoero/booeluo/internal/core/airegistry"
-	"github.com/sukanemoero/booeluo/internal/core/media"
-	"github.com/sukanemoero/booeluo/internal/core/staged"
+	"github.com/sukanemoero/booeluo-backend/internal/core/jobs"
+    "github.com/sukanemoero/booeluo-backend/internal/core/airegistry"
+	"github.com/sukanemoero/booeluo-backend/internal/core/media"
+	"github.com/sukanemoero/booeluo-backend/internal/core/staged"
 )
 
 // ScopeUpload is the idempotency scope of POST /v1/uploads.

@@ -1,6 +1,6 @@
 package regions
 
-import "github.com/sukanemoero/booeluo/internal/core/jobs"
+import "github.com/sukanemoero/booeluo-backend/internal/core/jobs"
 
 // Attempt bounds of the region steps.
 const (
