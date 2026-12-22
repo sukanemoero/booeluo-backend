@@ -329,6 +329,10 @@ func principalTokenEnvName(name string) string {
 }
 
 func (a APIConfig) validate() []error {
+	return a.validateWithMode(false)
+}
+
+func (a APIConfig) validateWithMode(integrated bool) []error {
 	var errs []error
 	if a.RateLimitRPM < 0 || a.RateLimitRPM > 600000 {
 		errs = append(errs, fmt.Errorf("api.rate_limit_rpm must be between 0 and 600000"))
@@ -348,7 +352,7 @@ func (a APIConfig) validate() []error {
 	if err := validateListenAddress(a.ListenAddress); err != nil {
 		add("api.listen_address %q: %v", a.ListenAddress, err)
 	}
-	if len(a.Principals) == 0 || len(a.Principals) > MaxAPIPrincipals {
+	if !integrated && (len(a.Principals) == 0 || len(a.Principals) > MaxAPIPrincipals) {
 		add("api.principals must list 1..%d principals", MaxAPIPrincipals)
 	}
 	names := map[string]bool{}

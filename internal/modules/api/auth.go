@@ -6,6 +6,8 @@ import (
 	"net/http"
 	"strings"
 	"time"
+
+	"github.com/sukanemoero/booeluo-backend/internal/core/federation"
 )
 
 // maxTokenLen bounds a presented bearer token (config.MaxAPITokenLen).
@@ -83,6 +85,9 @@ func bearerToken(r *http.Request) (string, bool) {
 // authorize authenticates the request (401 when the token is missing or
 // unknown) and checks the route's access level (403).
 func (s *Server) authorize(r *http.Request, level authLevel) (*principal, *apiError) {
+	if s.opts.AuthMode == federation.AuthModeIntegrated {
+		return s.authorizeIntegrated(r, level)
+	}
 	var p *principal
 	if len(r.Header.Values("Authorization")) == 0 && s.sessions != nil {
 		// Browser session (S7a): cookie plus CSRF for unsafe methods.

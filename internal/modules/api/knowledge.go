@@ -92,7 +92,8 @@ func allRoutes() []routeSpec {
 	out = append(out, aiDraftRoutes()...)
 	out = append(out, aiCredentialRoutes...)
 	out = append(out, aiTestRoutes()...)
-	return append(out, aiConfigurationRoutes()...)
+	out = append(out, aiConfigurationRoutes()...)
+	return append(out, federationRouteTable...)
 }
 
 var (

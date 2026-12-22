@@ -247,8 +247,10 @@ func serve(ctx context.Context, cfg *config.Config, log *slog.Logger) (err error
 		return fmt.Errorf("configuration is for role %q, not %q", cfg.Role, config.RoleAPI)
 	}
 	opts := options(cfg.API, log)
-	if err := opts.Validate(); err != nil {
-		return err
+	if !cfg.Federation.IsIntegrated() {
+		if err := opts.Validate(); err != nil {
+			return err
+		}
 	}
 	running := false
 	defer func() {
@@ -371,6 +373,12 @@ func serve(ctx context.Context, cfg *config.Config, log *slog.Logger) (err error
 		return err
 	}
 	defer closeWeb()
+	if err := wireFederation(cfg, pool, &stores, &opts, log); err != nil {
+		return err
+	}
+	if err := opts.Validate(); err != nil {
+		return err
+	}
 	tasks := []lifecycle.Task{}
 	if aiTests != nil { tasks = append(tasks, lifecycle.Task{Name: "ai-management-tests", Run: aiTests.Run}) }
 	if up := cfg.API.Uploads; up.Enabled {

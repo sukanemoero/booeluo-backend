@@ -1,0 +1,98 @@
+package main
+
+import (
+	"fmt"
+	"log/slog"
+
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/sukanemoero/booeluo-backend/internal/core/config"
+	"github.com/sukanemoero/booeluo-backend/internal/infrastructure/coreclient"
+	"github.com/sukanemoero/booeluo-backend/internal/infrastructure/peertls"
+	"github.com/sukanemoero/booeluo-backend/internal/infrastructure/postgres"
+	"github.com/sukanemoero/booeluo-backend/internal/infrastructure/securityclient"
+	"github.com/sukanemoero/booeluo-backend/internal/modules/api"
+)
+
+func peerTransportConfig(t config.PeerTransportConfig, spiffeSAN string) peertls.Config {
+	return peertls.Config{
+		Mode:              t.TransportMode(),
+		ProxyURL:          t.ProxyURL,
+		CAFile:            t.CAFile,
+		CertFile:          t.CertFile,
+		KeyFile:           t.KeyFile,
+		ServerName:        t.ServerName,
+		RequiredSPIFFESAN: spiffeSAN,
+	}
+}
+
+// wireFederation binds verified Security (OIDC, delegation, OpenBao) and Core
+// clients plus the PostgreSQL execution-snapshot store onto the API role when
+// configured. Peer readiness is reported via GET /v1/capabilities and never
+// gates process liveness (/health/live).
+func wireFederation(cfg *config.Config, pool *pgxpool.Pool, stores *api.Stores, opts *api.Options, log *slog.Logger) error {
+	f := cfg.Federation
+	opts.AuthMode = f.AuthMode()
+	opts.AdminScopes = append([]string(nil), f.OIDC.AdminScopes...)
+
+	if pool != nil {
+		stores.CoreSnapshots = postgres.NewCoreSnapshotStore(pool)
+	}
+
+	if f.OIDC.Enabled() {
+		verifier, err := securityclient.NewOIDCVerifier(securityclient.OIDCConfig{
+			Issuer:           f.OIDC.Issuer,
+			JWKSURL:          f.OIDC.JWKSURL,
+			ExpectedAudience: f.OIDC.Audience,
+			AllowedClients:   f.OIDC.AllowedClients,
+			RequiredScopes:   f.OIDC.RequiredScopes,
+			RequiredACR:      f.OIDC.RequiredACR,
+			MaxTokenLifetime: f.OIDC.MaxTokenLifetime,
+			JWKSCacheTTL:     f.OIDC.JWKSCacheTTL,
+			Transport:        peerTransportConfig(f.OIDC.Transport, ""),
+		})
+		if err != nil {
+			return fmt.Errorf("federation oidc: %w", err)
+		}
+		opts.TokenVerifier = verifier
+		opts.PeerReadiness.SecurityOIDC = verifier.CheckReadiness
+	}
+
+	if f.OpenBao.Enabled {
+		bao, err := securityclient.NewOpenBaoClient(securityclient.OpenBaoConfig{
+			Address:        f.OpenBao.Address,
+			CertMount:      f.OpenBao.CertMount,
+			CertRole:       f.OpenBao.CertRole,
+			KVMount:        f.OpenBao.KVMount,
+			KVPrefix:       f.OpenBao.KVPrefix,
+			SecretKey:      f.OpenBao.SecretKey,
+			AllowedRefs:    f.OpenBao.AllowedRefs,
+			PinnedVersions: f.OpenBao.PinnedVersions,
+			Transport:      peerTransportConfig(f.OpenBao.Transport, f.Delegation.RequiredSPIFFESAN),
+		})
+		if err != nil {
+			return fmt.Errorf("federation openbao: %w", err)
+		}
+		opts.PeerReadiness.SecurityOpenBao = bao.CheckReadiness
+	}
+
+	if f.Core.Enabled {
+		core, err := coreclient.New(coreclient.Config{
+			BaseURL:   f.Core.BaseURL,
+			Transport: peerTransportConfig(f.Core.Transport, ""),
+		})
+		if err != nil {
+			return fmt.Errorf("federation core: %w", err)
+		}
+		opts.PeerReadiness.Core = core.Readiness
+	}
+
+	if f.IsIntegrated() {
+		log.Info("integrated federation mode enabled (static bearer fallback disabled)",
+			"oidc_audience", f.OIDC.Audience,
+			"core_enabled", f.Core.Enabled,
+			"openbao_enabled", f.OpenBao.Enabled,
+			"delegation_enabled", f.Delegation.Enabled)
+	}
+	return nil
+}

@@ -280,6 +280,8 @@ type Config struct {
 	Coordinator CoordinatorConfig `yaml:"coordinator"`
 	Worker      WorkerConfig      `yaml:"worker"`
 	API         APIConfig         `yaml:"api"`
+	// Federation configures integrated Security/Core peers (config_federation.go).
+	Federation FederationConfig `yaml:"federation"`
 	// Embedding holds module settings of the worker-embedding role
 	// (embedding.postgres); see PostgresOverride.
 	Embedding EmbeddingConfig `yaml:"embedding"`
@@ -828,9 +830,10 @@ func (c *Config) Validate() error {
 		errs = append(errs, c.Health.validate()...)
 	}
 	if c.Role == RoleAPI {
-		errs = append(errs, c.API.validate()...)
+		errs = append(errs, c.API.validateWithMode(c.Federation.IsIntegrated())...)
 		errs = append(errs, c.API.validateWeb(c.Writeback.IsProduction())...)
 	}
+	errs = append(errs, c.Federation.validate(c.Role, c.API)...)
 	if c.Role == RoleWorkerMetadata {
 		errs = append(errs, c.validateMetadata()...)
 	}

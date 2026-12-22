@@ -384,6 +384,7 @@ func applyEnv(cfg *Config, lookup func(string) (string, bool)) error {
 	// BOOELUO_API_UPLOADS_DEFAULT_PLAN, _CLEANUP_RELEASE_TRANSFORMED
 	// (config_api.go).
 	bindings = append(bindings, uploadsStorageEnv(&cfg.API.Uploads)...)
+	bindings = append(bindings, federationEnv(&cfg.Federation)...)
 	bindings = append(bindings, envBinding{"API_METADATA_STALE_AFTER", duration(&cfg.API.MetadataStaleAfter)},
 		envBinding{"API_METADATA_REFRESH_MIN_INTERVAL", duration(&cfg.API.MetadataRefreshMinInterval)})
 	// Token file of each principal declared in the file (the principal

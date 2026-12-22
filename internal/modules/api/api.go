@@ -40,6 +40,7 @@ import (
 	"github.com/sukanemoero/booeluo-backend/internal/core/airegistry"
 	"github.com/sukanemoero/booeluo-backend/internal/core/booru"
 	"github.com/sukanemoero/booeluo-backend/internal/core/events"
+	"github.com/sukanemoero/booeluo-backend/internal/core/federation"
 	"github.com/sukanemoero/booeluo-backend/internal/core/health"
 	"github.com/sukanemoero/booeluo-backend/internal/core/heartbeat"
 	"github.com/sukanemoero/booeluo-backend/internal/core/jobs"
@@ -163,6 +164,8 @@ type Stores struct {
 	AICredentials airegistry.CredentialManager
 	AITests airegistry.TestStore
 	AIConfigurations airegistry.ConfigurationManager
+	// CoreSnapshots serves GET /v1/jobs/{id}/execution-snapshot (R3).
+	CoreSnapshots federation.SnapshotStore
 }
 
 // PrincipalConfig declares one API caller.
@@ -199,8 +202,14 @@ type Options struct {
 	// RateLimitRPM bounds process-local HTTP admission per principal and route
 	// class (API, media, stream); zero disables admission throttling. This is
 	// strictly process-local and not a global distributed limit.
-	RateLimitRPM   int
-	Principals     []PrincipalConfig
+	RateLimitRPM int
+	// AuthMode selects standalone static tokens vs integrated Security OIDC.
+	// In integrated mode static bearer principals and legacy sessions are forbidden.
+	AuthMode      federation.AuthMode
+	TokenVerifier federation.TokenVerifier
+	AdminScopes   []string
+	PeerReadiness PeerReadinessProbes
+	Principals    []PrincipalConfig
 	MaxBodyBytes   int64
 	RequestTimeout time.Duration
 	// WriteTimeout bounds each write of an event stream (the server-wide
@@ -273,8 +282,23 @@ func (o Options) Validate() error {
 		errs = append(errs, errors.New("api: rate_limit_rpm must be between 0 and 600000"))
 	}
 	add := func(format string, args ...any) { errs = append(errs, fmt.Errorf(format, args...)) }
-	if len(o.Principals) == 0 {
-		add("api: at least one principal is required")
+	switch o.AuthMode {
+	case "", federation.AuthModeStandalone:
+		if len(o.Principals) == 0 {
+			add("api: at least one principal is required")
+		}
+	case federation.AuthModeIntegrated:
+		if o.TokenVerifier == nil {
+			add("api: integrated auth mode requires TokenVerifier")
+		}
+		if len(o.Principals) > 0 {
+			add("api: integrated auth mode forbids static principals (no static admin bearer fallback)")
+		}
+		if o.Session.Enabled {
+			add("api: integrated auth mode forbids legacy static-token browser sessions")
+		}
+	default:
+		add("api: unknown auth mode %q", o.AuthMode)
 	}
 	for _, id := range []string{o.SemanticBindings.Vision, o.SemanticBindings.Embedding, o.SemanticBindings.Detect, o.SemanticBindings.Compare, o.SemanticBindings.Semantic, o.SemanticBindings.Affective} {
 		if id != "" && !jobs.ValidProfileID(id) {
