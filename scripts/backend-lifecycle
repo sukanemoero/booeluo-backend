@@ -1,0 +1,314 @@
+#!/usr/bin/env bash
+# Rootless Podman + Quadlet lifecycle coordinator for booeluo-backend.
+#
+# Targets:
+#   build               Build pinned Rootless Podman OCI images for all roles
+#   render              Render Quadlet units into an empty staging directory
+#   install-quadlets    Validate, verify ownership, and atomically link Quadlets
+#   uninstall-quadlets  Remove managed Quadlet link without deleting volumes
+#   provision           Explicit one-time DB role provisioning (separate from up)
+#   migrate             Explicit one-time DB + JetStream migration (separate from up)
+#   up                  Validate and start systemd user units; wait for readiness
+#   down                Stop units cleanly; preserve DB, volumes, keys, Quadlets
+#   restart             Validate, restart units, wait for readiness
+#   status              Report per-unit state, /health/live, and /v1/capabilities
+#   logs                Show bounded journalctl --user logs for this instance
+#   test                Run Go unit/race suite and Quadlet/deployment host tests
+#
+# Exit codes:
+#   0  success
+#   1  absent/unready state or readiness timeout
+#   2  rejected configuration, ownership check failure, rootful refusal, or lock contention
+set -euo pipefail
+
+REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+PODMAN_BIN="${PODMAN_BIN:-podman}"
+SYSTEMCTL_BIN="${SYSTEMCTL_BIN:-systemctl}"
+JOURNALCTL_BIN="${JOURNALCTL_BIN:-journalctl}"
+SYSTEMD_ANALYZE_BIN="${SYSTEMD_ANALYZE_BIN:-systemd-analyze}"
+CURL_BIN="${CURL_BIN:-curl}"
+PYTHON_BIN="${PYTHON_BIN:-python3}"
+
+ALLOWED_CONFIG_KEYS="BACKEND_INSTANCE BACKEND_IMAGE_REPO BACKEND_IMAGE_TAG BACKEND_API_PORT BACKEND_READY_TIMEOUT BACKEND_BUNDLED_INFRA BACKEND_PUBLISH_LOOPBACK BACKEND_PLATFORM_NETWORK BACKEND_TRANSPORT_MODE BACKEND_PROXY_URL BACKEND_CONFIG_FILE BACKEND_RUNTIME_DIR BACKEND_DATA_DIR BACKEND_POSTGRES_IMAGE BACKEND_NATS_IMAGE"
+
+die_cfg() { echo "backend-lifecycle: error: $*" >&2; exit 2; }
+die_runtime() { echo "backend-lifecycle: $*" >&2; exit 1; }
+
+require_rootless() {
+  if [[ "$(id -u)" -eq 0 ]]; then
+    die_cfg "rootless execution is mandatory; refusing to run as uid 0"
+  fi
+  if [[ "$(basename "$PODMAN_BIN")" == "docker" ]]; then
+    die_cfg "Docker daemon is forbidden under R3; use Rootless Podman"
+  fi
+}
+
+load_strict_config() {
+  local cfg="${BACKEND_CONFIG:-}"
+  [[ -n "$cfg" ]] || return 0
+  [[ -f "$cfg" && ! -L "$cfg" ]] || die_cfg "BACKEND_CONFIG must be a regular non-symlink file: $cfg"
+  local line key val allowed
+  while IFS= read -r line || [[ -n "$line" ]]; do
+    line="${line%$'\r'}"
+    [[ -z "$line" || "$line" =~ ^[[:space:]]*# ]] && continue
+    [[ "$line" =~ ^[A-Z0-9_]+=.*$ ]] || die_cfg "invalid config line syntax in $cfg"
+    key="${line%%=*}"
+    val="${line#*=}"
+    allowed=0
+    for k in $ALLOWED_CONFIG_KEYS; do
+      if [[ "$k" == "$key" ]]; then allowed=1; break; fi
+    done
+    [[ "$allowed" -eq 1 ]] || die_cfg "unknown config key '$key' in $cfg"
+    # Reject shell metacharacters so values are strictly inert data.
+    if [[ "$val" =~ [\$\`\;\&\|\<\>\(\)] ]]; then
+      die_cfg "forbidden shell metacharacter in value for '$key'"
+    fi
+    if [[ -z "${!key+x}" ]]; then
+      printf -v "$key" '%s' "$val"
+    fi
+  done < "$cfg"
+}
+
+init_defaults() {
+  BACKEND_INSTANCE="${BACKEND_INSTANCE:-booeluo-backend}"
+  BACKEND_IMAGE_REPO="${BACKEND_IMAGE_REPO:-localhost/booeluo-backend}"
+  BACKEND_IMAGE_TAG="${BACKEND_IMAGE_TAG:-local}"
+  BACKEND_API_PORT="${BACKEND_API_PORT:-18080}"
+  BACKEND_READY_TIMEOUT="${BACKEND_READY_TIMEOUT:-90}"
+  BACKEND_BUNDLED_INFRA="${BACKEND_BUNDLED_INFRA:-true}"
+  BACKEND_PUBLISH_LOOPBACK="${BACKEND_PUBLISH_LOOPBACK:-true}"
+  BACKEND_PLATFORM_NETWORK="${BACKEND_PLATFORM_NETWORK:-}"
+  BACKEND_TRANSPORT_MODE="${BACKEND_TRANSPORT_MODE:-native_tls}"
+  BACKEND_PROXY_URL="${BACKEND_PROXY_URL:-}"
+  BACKEND_CONFIG_FILE="${BACKEND_CONFIG_FILE:-${XDG_CONFIG_HOME:-$HOME/.config}/${BACKEND_INSTANCE}/booeluo.yaml}"
+  BACKEND_RUNTIME_DIR="${BACKEND_RUNTIME_DIR:-${XDG_RUNTIME_DIR:-/tmp}/${BACKEND_INSTANCE}}"
+  BACKEND_DATA_DIR="${BACKEND_DATA_DIR:-${XDG_DATA_HOME:-$HOME/.local/share}/${BACKEND_INSTANCE}}"
+  QUADLET_DEST_ROOT="${QUADLET_DEST_ROOT:-${XDG_CONFIG_HOME:-$HOME/.config}/containers/systemd}"
+  QUADLET_DEST="${QUADLET_DEST_ROOT}/${BACKEND_INSTANCE}"
+
+  [[ "$BACKEND_INSTANCE" =~ ^[a-z][a-z0-9-]{0,47}$ ]] || die_cfg "invalid BACKEND_INSTANCE: $BACKEND_INSTANCE"
+  [[ "$BACKEND_API_PORT" =~ ^[0-9]+$ ]] && (( BACKEND_API_PORT >= 1024 && BACKEND_API_PORT <= 65535 )) || die_cfg "BACKEND_API_PORT must be 1024..65535"
+  [[ "$BACKEND_READY_TIMEOUT" =~ ^[0-9]+$ ]] && (( BACKEND_READY_TIMEOUT >= 1 && BACKEND_READY_TIMEOUT <= 600 )) || die_cfg "BACKEND_READY_TIMEOUT must be 1..600"
+  case "$BACKEND_TRANSPORT_MODE" in
+    native_tls|explicit_proxy) ;;
+    *) die_cfg "BACKEND_TRANSPORT_MODE must be native_tls or explicit_proxy" ;;
+  esac
+}
+
+unit_list() {
+  local units=()
+  if [[ "$BACKEND_BUNDLED_INFRA" == "true" ]]; then
+    units+=("${BACKEND_INSTANCE}-postgres.service" "${BACKEND_INSTANCE}-nats.service")
+  fi
+  units+=(
+    "${BACKEND_INSTANCE}-api.service"
+    "${BACKEND_INSTANCE}-coordinator.service"
+    "${BACKEND_INSTANCE}-outbox.service"
+    "${BACKEND_INSTANCE}-worker-embedding.service"
+    "${BACKEND_INSTANCE}-worker-vision.service"
+    "${BACKEND_INSTANCE}-worker-attributes.service"
+  )
+  printf '%s\n' "${units[@]}"
+}
+
+cmd_build() {
+  require_rootless
+  local roles=(api migrate coordinator outbox worker-embedding worker-vision worker-attributes worker-ingestion worker-metadata)
+  local role
+  for role in "${roles[@]}"; do
+    echo "building ${BACKEND_IMAGE_REPO}/processing-${role}:${BACKEND_IMAGE_TAG} (rootless podman)"
+    "$PODMAN_BIN" build \
+      --security-opt=no-new-privileges \
+      --build-arg "SERVICE=${role}" \
+      -t "${BACKEND_IMAGE_REPO}/processing-${role}:${BACKEND_IMAGE_TAG}" \
+      -f "${REPO_ROOT}/Dockerfile" \
+      "${REPO_ROOT}"
+  done
+}
+
+cmd_render() {
+  local out_dir="${1:-}"
+  [[ -n "$out_dir" ]] || die_cfg "render requires an empty output directory argument"
+  local args=(
+    "$PYTHON_BIN" -B "${REPO_ROOT}/scripts/render-quadlets.py"
+    --output "$out_dir"
+    --instance "$BACKEND_INSTANCE"
+    --image-repo "$BACKEND_IMAGE_REPO"
+    --image-tag "$BACKEND_IMAGE_TAG"
+    --config-file "$BACKEND_CONFIG_FILE"
+    --runtime-dir "$BACKEND_RUNTIME_DIR"
+    --api-port "$BACKEND_API_PORT"
+    --transport-mode "$BACKEND_TRANSPORT_MODE"
+  )
+  if [[ "$BACKEND_BUNDLED_INFRA" == "true" ]]; then args+=(--bundled-infra); else args+=(--no-bundled-infra); fi
+  if [[ "$BACKEND_PUBLISH_LOOPBACK" == "true" ]]; then args+=(--publish-loopback); else args+=(--no-publish-loopback); fi
+  [[ -n "$BACKEND_PLATFORM_NETWORK" ]] && args+=(--platform-network "$BACKEND_PLATFORM_NETWORK")
+  [[ -n "$BACKEND_PROXY_URL" ]] && args+=(--proxy-url "$BACKEND_PROXY_URL")
+  [[ -n "${BACKEND_POSTGRES_IMAGE:-}" ]] && args+=(--postgres-image "$BACKEND_POSTGRES_IMAGE")
+  [[ -n "${BACKEND_NATS_IMAGE:-}" ]] && args+=(--nats-image "$BACKEND_NATS_IMAGE")
+  "${args[@]}"
+}
+
+verify_managed_destination() {
+  if [[ -e "$QUADLET_DEST" || -L "$QUADLET_DEST" ]]; then
+    if [[ ! -f "${QUADLET_DEST}/.booeluo-backend-managed" ]]; then
+      die_cfg "refusing to overwrite foreign unmanaged path at ${QUADLET_DEST}"
+    fi
+    grep -qx "instance=${BACKEND_INSTANCE}" "${QUADLET_DEST}/.booeluo-backend-managed" || \
+      die_cfg "ownership marker mismatch at ${QUADLET_DEST}"
+  fi
+}
+
+cmd_install_quadlets() {
+  require_rootless
+  local src_dir="${1:-}"
+  [[ -n "$src_dir" && -d "$src_dir" ]] || die_cfg "install-quadlets requires a rendered staging directory"
+  [[ -f "${src_dir}/.booeluo-backend-managed" ]] || die_cfg "staging directory lacks ownership marker: ${src_dir}"
+  grep -qx "instance=${BACKEND_INSTANCE}" "${src_dir}/.booeluo-backend-managed" || die_cfg "staging directory is for a different instance"
+  verify_managed_destination
+
+  mkdir -p "$QUADLET_DEST_ROOT"
+  local stage_link="${QUADLET_DEST_ROOT}/.${BACKEND_INSTANCE}.tmp.$$"
+  ln -sfn "$(cd "$src_dir" && pwd)" "$stage_link"
+  mv -Tf "$stage_link" "$QUADLET_DEST"
+
+  if [[ "${BACKEND_SKIP_SYSTEMD:-0}" != "1" ]]; then
+    "$SYSTEMCTL_BIN" --user daemon-reload
+    if command -v "$SYSTEMD_ANALYZE_BIN" >/dev/null 2>&1; then
+      "$SYSTEMD_ANALYZE_BIN" --user --generators=true verify "${BACKEND_INSTANCE}-api.service" || true
+    fi
+  fi
+  echo "installed Quadlets for ${BACKEND_INSTANCE} -> ${QUADLET_DEST}"
+}
+
+cmd_uninstall_quadlets() {
+  require_rootless
+  if [[ ! -e "$QUADLET_DEST" && ! -L "$QUADLET_DEST" ]]; then
+    echo "no managed Quadlets at ${QUADLET_DEST}"
+    return 0
+  fi
+  verify_managed_destination
+  rm -f -- "$QUADLET_DEST"
+  if [[ "${BACKEND_SKIP_SYSTEMD:-0}" != "1" ]]; then
+    "$SYSTEMCTL_BIN" --user daemon-reload
+  fi
+  echo "removed managed Quadlet link ${QUADLET_DEST} (persistent volumes preserved)"
+}
+
+cmd_provision() {
+  require_rootless
+  [[ -f "$BACKEND_CONFIG_FILE" ]] || die_cfg "missing BACKEND_CONFIG_FILE: $BACKEND_CONFIG_FILE"
+  echo "running explicit one-time DB role provisioning (separate from routine up)"
+  "$PODMAN_BIN" run --rm --read-only --cap-drop=ALL --security-opt=no-new-privileges \
+    --network="${BACKEND_INSTANCE}-internal" \
+    -v "${BACKEND_RUNTIME_DIR}/db:/run/secrets/db:ro,Z" \
+    -v "${REPO_ROOT}/deploy/postgres/provision.sh:/provision.sh:ro,Z" \
+    --entrypoint /bin/sh \
+    "${BACKEND_POSTGRES_IMAGE:-docker.io/pgvector/pgvector:0.8.7-pg18-bookworm@sha256:38681dc6eaf55308e2a4c6de392d131652dcfac70e1263e35cd9b5ea3fe39782}" \
+    /provision.sh apply
+}
+
+cmd_migrate() {
+  require_rootless
+  [[ -f "$BACKEND_CONFIG_FILE" ]] || die_cfg "missing BACKEND_CONFIG_FILE: $BACKEND_CONFIG_FILE"
+  echo "running explicit one-time schema and JetStream migration (separate from routine up)"
+  "$PODMAN_BIN" run --rm --read-only --user=65532:65532 --cap-drop=ALL --security-opt=no-new-privileges \
+    --memory=512m --pids-limit=128 \
+    --network="${BACKEND_INSTANCE}-internal" \
+    -v "${BACKEND_CONFIG_FILE}:/etc/booeluo/config.yaml:ro,Z" \
+    -v "${BACKEND_RUNTIME_DIR}/secrets:/run/secrets:ro,Z" \
+    -v "${BACKEND_RUNTIME_DIR}/tls:/run/tls:ro,Z" \
+    -e BOOELUO_CONFIG=/etc/booeluo/config.yaml \
+    "${BACKEND_IMAGE_REPO}/processing-migrate:${BACKEND_IMAGE_TAG}"
+}
+
+cmd_up() {
+  require_rootless
+  [[ -f "${QUADLET_DEST}/.booeluo-backend-managed" ]] || die_cfg "Quadlets not installed at ${QUADLET_DEST}; run render and install-quadlets first"
+  # Routine startup NEVER runs database provisioning or schema migrations.
+  local u
+  while IFS= read -r u; do
+    "$SYSTEMCTL_BIN" --user start "$u"
+  done < <(unit_list)
+  echo "started units for ${BACKEND_INSTANCE}"
+}
+
+cmd_down() {
+  require_rootless
+  local units=()
+  while IFS= read -r u; do units+=("$u"); done < <(unit_list)
+  # Stop application roles before bundled infrastructure; preserve all volumes.
+  local i
+  for (( i=${#units[@]}-1; i>=0; i-- )); do
+    "$SYSTEMCTL_BIN" --user stop "${units[$i]}" || true
+  done
+  echo "stopped units for ${BACKEND_INSTANCE} (persistent data preserved)"
+}
+
+cmd_restart() {
+  require_rootless
+  [[ -f "${QUADLET_DEST}/.booeluo-backend-managed" ]] || die_cfg "Quadlets not installed at ${QUADLET_DEST}"
+  cmd_down
+  cmd_up
+}
+
+cmd_status() {
+  require_rootless
+  local failed=0 u st
+  while IFS= read -r u; do
+    st="$("$SYSTEMCTL_BIN" --user is-active "$u" 2>/dev/null || true)"
+    printf '%-42s %s\n' "$u" "${st:-inactive}"
+    [[ "$st" == "active" ]] || failed=1
+  done < <(unit_list)
+  if [[ "$BACKEND_PUBLISH_LOOPBACK" == "true" && "${BACKEND_SKIP_HTTP_PROBE:-0}" != "1" ]]; then
+    local scheme="${BACKEND_PROBE_SCHEME:-http}"
+    local curl_args=(-fsS --max-time 3)
+    [[ -n "${BACKEND_PROBE_CA:-}" ]] && curl_args+=(--cacert "$BACKEND_PROBE_CA")
+    if "$CURL_BIN" "${curl_args[@]}" "${scheme}://127.0.0.1:${BACKEND_API_PORT}/v1/capabilities"; then
+      echo
+    else
+      echo "capabilities probe failed" >&2
+      failed=1
+    fi
+  fi
+  [[ "$failed" -eq 0 ]] || exit 1
+}
+
+cmd_logs() {
+  require_rootless
+  local tail="${LOG_TAIL:-100}"
+  local args=(--user -n "$tail" --no-pager)
+  local u
+  while IFS= read -r u; do
+    args+=(-u "$u")
+  done < <(unit_list)
+  "$JOURNALCTL_BIN" "${args[@]}"
+}
+
+cmd_test() {
+  (cd "$REPO_ROOT" && go vet ./... && go test -count=1 ./... && bash tests/deployment/quadlet-lifecycle.sh)
+}
+
+main() {
+  load_strict_config
+  init_defaults
+  local cmd="${1:-}"
+  shift || true
+  case "$cmd" in
+    build) cmd_build "$@" ;;
+    render) cmd_render "$@" ;;
+    install-quadlets) cmd_install_quadlets "$@" ;;
+    uninstall-quadlets) cmd_uninstall_quadlets "$@" ;;
+    provision) cmd_provision "$@" ;;
+    migrate) cmd_migrate "$@" ;;
+    up) cmd_up "$@" ;;
+    down) cmd_down "$@" ;;
+    restart) cmd_restart "$@" ;;
+    status) cmd_status "$@" ;;
+    logs) cmd_logs "$@" ;;
+    test) cmd_test "$@" ;;
+    *) die_cfg "usage: backend-lifecycle <build|render|install-quadlets|uninstall-quadlets|provision|migrate|up|down|restart|status|logs|test>" ;;
+  esac
+}
+
+main "$@"

@@ -1,0 +1,92 @@
+# Non-secret Backend configuration template for integrated four-service mode
+# (Rootless Podman + Quadlet). Mount read-only at /etc/booeluo/config.yaml.
+# All private keys, certificates, and DB passwords live on protected tmpfs
+# under /run/secrets and /run/tls (never committed to Git or baked into images).
+#
+# Integrated mode forbids static api.principals and legacy api.session cookies.
+
+log:
+  level: info
+  format: json
+
+shutdown:
+  timeout: 45s
+
+postgres:
+  host: booeluo-backend-postgres
+  port: 5432
+  database: booeluo_processing
+  user: booeluo_app
+  password_file: /run/secrets/postgres_password
+  sslmode: verify-full
+  sslrootcert: /run/tls/db-ca.crt
+  max_conns: 16
+
+nats:
+  url: tls://booeluo-backend-nats:4222
+  user: booeluo_processing
+  password_file: /run/secrets/nats_password
+  tls:
+    ca_file: /run/tls/nats-ca.crt
+
+api:
+  listen_address: 0.0.0.0:8080
+  rate_limit_rpm: 600
+  tls:
+    cert_file: /run/tls/api-server.crt
+    key_file: /run/tls/api-server.key
+  uploads:
+    enabled: false
+  booru:
+    enabled: false
+
+federation:
+  mode: integrated
+  oidc:
+    issuer: https://security.internal:18443/realms/booeluo
+    jwks_url: https://security.internal:18443/realms/booeluo/protocol/openid-connect/certs
+    # Pending peer contract: replace with final agreed Backend API audience.
+    audience: backend-api
+    admin_scopes:
+      - backend.jobs.admin
+    max_token_lifetime: 5m
+    jwks_cache_ttl: 60s
+    transport:
+      mode: native_tls
+      ca_file: /run/tls/security-ca.crt
+  delegation:
+    enabled: true
+    issuer: https://security.internal:18443/realms/booeluo
+    token_url: https://security.internal:18443/realms/booeluo/protocol/openid-connect/token
+    jwks_url: https://security.internal:18443/realms/booeluo/protocol/openid-connect/certs
+    client_id: core-backend-execution
+    expected_audience: core-execution
+    expected_scope: core.registry.execute
+    required_acr: aal2
+    required_spiffe_san: spiffe://security.example.internal/workload/backend
+    transport:
+      mode: native_tls
+      ca_file: /run/tls/security-ca.crt
+      cert_file: /run/tls/workload.crt
+      key_file: /run/tls/workload.key
+  openbao:
+    enabled: true
+    address: https://openbao.internal:18200
+    cert_mount: cert
+    cert_role: backend-provider-reader
+    kv_mount: secret
+    kv_prefix: providers
+    secret_key: api_key
+    transport:
+      mode: native_tls
+      ca_file: /run/tls/openbao-ca.crt
+      cert_file: /run/tls/workload.crt
+      key_file: /run/tls/workload.key
+  core:
+    enabled: true
+    base_url: https://core.internal:8443
+    transport:
+      mode: native_tls
+      ca_file: /run/tls/core-ca.crt
+      cert_file: /run/tls/workload.crt
+      key_file: /run/tls/workload.key

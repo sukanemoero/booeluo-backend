@@ -233,6 +233,7 @@ test-deployment-unit:
 	bash tests/deployment/clamav-reload.sh
 	bash tests/deployment/deployment-check.sh
 	bash tests/deployment/compose-model.sh
+	bash tests/deployment/quadlet-lifecycle.sh
 	python3 -B tests/deployment/compose-native.py
 
 # Both engines use the same Compose/model tests; a missing provider fails here.
@@ -882,6 +883,7 @@ compose-config: booru-compose-config
 # Operator lifecycle; reuse the above service and backup entry points.
 include deploy/lifecycle.mk
 include deploy/deployment-check.mk
+include deploy/quadlet.mk
 
 # ---- Web UI (web/; React + TypeScript + Vite, pnpm). docs/ui-development.md.
 # web-e2e runs Playwright against a running API (default the local mock
