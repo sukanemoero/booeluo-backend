@@ -121,7 +121,7 @@ FAKE_PG=stopped expect_success -j4 compose-up
 
 # External PostgreSQL does not require or create an administrator password.
 # Only files in this disposable test directory are removed.
-rm -- "$state" "$secrets/postgres_password"
+rm -f -- "$state" "$secrets/postgres_password"
 : > "$log"
 expect_success compose-up COMPOSE_PROFILES=
 [[ ! -e "$secrets/postgres_password" && $(wc -l < "$log") == 2 ]] || fail 'external startup contacted local postgres or generated admin credentials'

@@ -233,7 +233,7 @@ test-deployment-unit:
 	bash tests/deployment/clamav-reload.sh
 	bash tests/deployment/deployment-check.sh
 	bash tests/deployment/compose-model.sh
-	python3 tests/deployment/compose-native.py
+	python3 -B tests/deployment/compose-native.py
 
 # Both engines use the same Compose/model tests; a missing provider fails here.
 test-deployment: test-deployment-unit

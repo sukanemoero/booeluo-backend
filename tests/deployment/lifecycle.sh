@@ -125,7 +125,7 @@ bad install-plan AI_ON=true AI_MODE=managed AI_MASTER_KEY_PATH="$standard_key"
 no_targets
 bad install INSTALL_CONFIRM=1 AI_ON=true AI_MODE=managed AI_MASTER_KEY_PATH="$standard_key"
 no_targets
-rm secrets/ai-managed/master.key
+rm -f -- secrets/ai-managed/master.key
 rmdir secrets/ai-managed
 bad install-plan AI_ON=true AI_MODE=managed AI_MASTER_KEY_PATH=/custom/key
 no_targets
@@ -150,7 +150,7 @@ seq_targets 'ai-import-source-check bootstrap-plan booru-plan bootstrap applicat
 grep -qx 'import core-up 0' log || fail 'import flag leaked into core startup'
 grep -qx 'import ai-up 1' log || fail 'import flag lost before AI startup'
 [[ $(jq -r .context.import state.install) == 1 ]] || fail 'journal did not record resolved import policy'
-rm deploy/providers.yaml
+rm -f -- deploy/providers.yaml
 reset_fixture_install
 FAKE_FAIL_TARGET=booru-up bad install INSTALL_CONFIRM=1 AI_ON=true
 seq_targets 'bootstrap-plan booru-plan bootstrap application-secrets-init booru-secrets-init booru-image booru-provision core-up booru-up'
@@ -174,7 +174,7 @@ bad install INSTALL_CONFIRM=1
 no_targets
 FAKE_MISSING_VOLUME=booeluo-lifecycle-unit_moebooru-data bad up
 no_targets
-rm secrets/moebooru_owner_password
+rm -f -- secrets/moebooru_owner_password
 bad up
 [[ ! -e secrets/moebooru_owner_password ]] || fail 'regenerated a credential'
 printf 'restored\n' >secrets/moebooru_owner_password; chmod 644 secrets/moebooru_owner_password

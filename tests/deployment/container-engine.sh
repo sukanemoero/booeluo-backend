@@ -88,5 +88,5 @@ SH
 chmod +x "$work/fake-docker"
 check "compose --env-file $work/.env -f deploy/compose.yaml config" "$(bash deploy/compose-compat.sh "$work/fake-docker" compose -f deploy/compose.yaml config)" adapter-root-dotenv
 check 'compose --env-file /dev/null -f deploy/compose.yaml config' "$(bash deploy/compose-compat.sh "$work/fake-docker" compose --env-file /dev/null -f deploy/compose.yaml config)" adapter-explicit-isolation
-rm .env
+rm -f -- .env
 check 'compose --env-file /dev/null -f deploy/compose.yaml config' "$(bash deploy/compose-compat.sh "$work/fake-docker" compose -f deploy/compose.yaml config)" adapter-legacy-ignored
