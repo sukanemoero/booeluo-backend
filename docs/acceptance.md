@@ -421,3 +421,49 @@ Native config also leaves bare service environment names as null even when the m
 Explicit `install` and `ai-up` now default to source-based `IMPORT_AI=auto`; ordinary `up` and updates retain the no-import default. The installer records the resolved 0/1 choice. The existing authoritative active/candidate, mounted-source validation and publication CAS remain mandatory. Fake-engine regression coverage was extended for automatic selection, absence, dangling source, invalid candidate preflight, explicit skip/require, active release preservation and read-only planning. The changed full repository tests and live Compose matrix still require execution; no provider call or real publication is claimed by the editing agent.
 
 A separate local GNU Make harness reproduced the changed policy-resolution and recursive-invocation macros and passed 14 cases (including absent/present/dangling source, skip, explicit auto for up, disabled and Legacy modes, invalid value and CHECK). This is not execution of the full repository regression suite. The live test now points auto detection at an isolated absent source rather than the operator's local provider configuration.
+
+---
+
+## Four-Service Mesh Integration (`integration/four-service-mesh`, 2026-12-22)
+
+### Baseline and Pinned Peer Revisions
+
+- **Approved `origin/dev` baseline:** `e44f1816f941c3a219ee4ee5ba5f20e34d6641bee481ce426282f06dcb5de18e`
+- **Pinned `booeluo-core` contract baseline:** `f73a7716c9021d024eee17ece14d021d39dcf2ab` (`docs/core/contracts.md`, `docs/core/openapi.yml` v1.1.0, `docs/core/operations.md`)
+- **Pinned `booeluo-security` contract baseline:** `b5a4b44693b4409b721bcfd007b7790fc054bb62` (`docs/contracts.md`, `docs/operations.md`, `docs/acceptance.md`, `deploy/keycloak/realm.json`)
+- **Environment:** Linux `7.3.8-200.fc44.x86_64`, `uid=1000` (rootless), `go1.27.4 linux/amd64`, `podman 5.8.11`, `podman-compose 1.6.0`, `systemd 259`, CPU `12th Gen Intel(R) Core(TM) i5-12500H` (16 threads).
+
+### Executed Verification Commands and Results (Unit & Loopback Fixture Tests — NOT Live Peer Containers)
+
+| Command | Result | Scope & Exact Counts |
+| --- | --- | --- |
+| `go vet ./...` | **PASS** | 0 diagnostics across renamed module `github.com/sukanemoero/booeluo-backend` |
+| `go test -count=1 ./...` | **PASS** | **96 packages PASS, 0 FAIL**, 23 packages `[no test files]` (remediated baseline failures: 48 migrations verified in `TestLoadMigrations`, upload spy accounting fixed in `TestNormalizedDuplicateRetainsInput`; PostgreSQL DSN-gated integration tests skipped without live DB) |
+| `go test -race -count=1 ./internal/core/federation/... ./internal/core/config/... ./internal/infrastructure/peertls/... ./internal/infrastructure/securityclient/... ./internal/infrastructure/coreclient/... ./internal/infrastructure/postgres/... ./internal/modules/execution/... ./internal/modules/ratelimit/... ./internal/modules/api/... ./internal/modules/coordinator/... ./internal/modules/outbox/... ./internal/modules/ingestion/... ./internal/modules/aiwire/... ./internal/runtime/... ./cmd/api/...` | **PASS** | **17/17 packages PASS, 0 FAIL** under `-race` |
+| `make test-deployment-unit` | **PASS** | **14/14 host-only deployment suites PASS** non-interactively (including `tests/deployment/quadlet-lifecycle.sh` and 15/15 `tests/deployment/compose-native.py` tests; zero containers started) |
+
+### Negative Security, Fault, and Concurrency Coverage (Fixture Verification)
+
+- **OIDC & Integrated Auth:** Static admin bearer token rejected (`401`) in `federation.mode=integrated`; Core-only `aud=core-api` token rejected (`401`); browser `typ=JWT` rejected; forbidden JOSE headers (`jku`/`crit`) rejected; unknown `kid` fails closed during JWKS outage (`503`) while cached valid key continues within 60s TTL; live RSA-2048 JWKS key rotation verified.
+- **Execution Delegation & Redemption:** Keycloak `client-x509` + exact SPIFFE URI SAN verified; `aal1` denied (`ErrInsufficientAssurance`); mismatched signed `core_revision_id` and `>60s` grant TTL rejected locally before reaching Core; HTTP `409` proven NOT to be a local receipt (audited as `replay_409_unverified`; replacement grant minted only under valid human delegation; fails closed when delegation expires); uncertain timeout audited as `ambiguous` and reconciled without replaying consumed `jti`; Core `404` / revision change fails closed (`ErrRevisionChanged`); crash-after-redemption resumes from persisted snapshot during complete Core + Security outage; 16-way concurrent redemption and 48-job bounded-worker concurrency + cancellation pass under `-race`.
+- **OpenBao Secrets:** Native mTLS cert auth + KV v2 version-pinned retrieval verified; soft-deleted version fails closed (`ErrSecretVersionMissing`); policy denial (`403`), non-allowlisted refs, path traversal, and sealed OpenBao (`503`) fail closed; provider secret bytes verified absent from persisted snapshot JSON and error strings.
+- **TLS Rotation & Explicit Proxy Isolation:** Live client leaf cert rotation, CA trust overlap, and old-CA retirement verified on fresh handshakes; expired server cert, wrong `ServerName`, mismatched SPIFFE SAN, and plaintext `http://` targets rejected; explicit proxy mode (`explicit_proxy`) verified end-to-end and proven to fail closed on proxy crash/outage with zero automatic direct bypass.
+- **Rootless Podman Quadlets:** All rendered units audited for non-root `65532:65532`, `ReadOnly=true`, `DropCapability=ALL`, `NoNewPrivileges=true`, bounded `--memory`/`--pids-limit`/`--cpus`, `noexec,nosuid,nodev` tmpfs, zero engine socket mounts, zero privileged/host-network flags, zero public DB/NATS ports, foreign destination ownership guard, strict non-shell config parsing, and separation of `provision`/`migrate` from routine `up`.
+
+### Measured Benchmarks (`go test -run '^$' -bench ... -benchtime=500ms ./internal/modules/execution/...`)
+
+| Benchmark | Iterations | Time/op | Bytes/op | Allocs/op |
+| --- | --- | --- | --- | --- |
+| `BenchmarkAcquireSnapshotCachedLocal-16` | 2,775,651 | `219.8 ns/op` | `0 B/op` | `0 allocs/op` |
+| `BenchmarkBoundedConcurrentRedemption/workers=1-16` | 4,660 | `119,984 ns/op` | `50,991 B/op` | `471 allocs/op` |
+| `BenchmarkBoundedConcurrentRedemption/workers=4-16` | 4,851 | `117,661 ns/op` | `50,759 B/op` | `470 allocs/op` |
+| `BenchmarkBoundedConcurrentRedemption/workers=8-16` | 4,852 | `117,309 ns/op` | `50,330 B/op` | `469 allocs/op` |
+
+*Note:* Loopback in-process RSA-2048/TLS fixtures saturate the 16-thread CPU at `SetParallelism(1)` (`16` goroutines), so higher worker multipliers show flat latency (`~117–120 µs/op`) with stable allocations and no lock-contention regression; no speedup beyond measured numbers is claimed.
+
+### Remaining Live Integration Gates and Blockers
+
+1. **Live peer container integration (NOT executed in this run):** End-to-end tests against running Rootless Podman instances of `booeluo-core` (`f73a7716`), `booeluo-security` (`b5a4b446`, Keycloak 26.8.4 + OpenBao 2.7.4), and live PostgreSQL 18 + NATS JetStream (`BOOELUO_TEST_POSTGRES_DSN`, including `TestIntegrationCoreExecutionSnapshots` on migration `0048`) remain required before claiming live peer qualification.
+2. **Cross-user Rootless Podman mesh qualification (NOT executed):** Real Kuma/Envoy explicit proxy and cross-user Linux account networking belong to main `booeluo` and have not been qualified here.
+3. **Pending peer contracts:** Backend API OIDC audience/scopes, Frontend BFF token acquisition, long-running async revocation policy, Core `credential_ref` KV v2 version field, and separated Backend-to-Core media ingestion / authorized tag writeback remain open (see [four-service-integration.md](four-service-integration.md#5-concise-proposals-for-pending-peer-contracts-not-implemented-as-live-endpoints)).
+4. **Migration / rollback:** See [four-service-integration.md](four-service-integration.md#4-migration-and-rollback-procedure-0048_core_execution_snapshotssql).

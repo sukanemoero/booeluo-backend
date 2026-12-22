@@ -1,6 +1,6 @@
 # Operations
 
-How to run the booeluo stack with Compose, what the one-shot `migrate` step does, and how to observe a running system. To install the stack for the first time, follow [installation.md](installation.md); this page is the reference behind it. Configuration keys are described in [configuration.md](configuration.md).
+How to run the booeluo stack with Compose or Rootless Podman Quadlets, what the one-shot `migrate` step does, and how to observe a running system. For R3 integrated four-service deployments (Rootless Podman + systemd user Quadlets via `make quadlet-*` / `scripts/backend-lifecycle`, separate provisioning and migration from routine `up`, and peer contract boundaries), see [four-service-integration.md](four-service-integration.md). To install the standalone stack for the first time, follow [installation.md](installation.md); this page is the reference behind it. Configuration keys are described in [configuration.md](configuration.md).
 
 - [Daily operations step by step](#daily-operations-step-by-step)
 - [Running with Compose](#running-with-compose)

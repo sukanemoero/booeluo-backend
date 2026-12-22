@@ -1,0 +1,177 @@
+# Four-Service Mesh Integration, Deployment Handoff, and Peer Contract Proposals
+
+This document records the R3 four-service integration architecture implemented on
+branch `integration/four-service-mesh` for `github.com/sukanemoero/booeluo-backend`,
+the Rootless Podman / Quadlet deployment handoff for the main `booeluo`
+distribution orchestrator, migration/rollback rules, and concise proposals for
+pending peer contracts.
+
+## 1. Pinned Peer Baselines
+
+| Peer | Repository | Pinned Revision | Verified Contracts |
+| --- | --- | --- | --- |
+| Core | `https://github.com/sukanemoero/booeluo-core` | `f73a7716c9021d024eee17ece14d021d39dcf2ab` | `docs/core/contracts.md`, `docs/core/openapi.yml` (v1.1.0), `docs/core/operations.md` |
+| Security | `https://github.com/sukanemoero/booeluo-security` | `b5a4b44693b4409b721bcfd007b7790fc054bb62` | `docs/contracts.md`, `docs/operations.md`, `docs/acceptance.md`, `deploy/keycloak/realm.json` |
+
+## 2. Implemented Backend Integration Boundaries
+
+- **Go Module Rename:** Module path updated to `github.com/sukanemoero/booeluo-backend`.
+- **Integrated Authentication (`federation.mode: integrated`):**
+  - Verifies RFC 9068 RS256 `at+jwt` access tokens against Security's Keycloak
+    JWKS (`internal/infrastructure/securityclient/oidc.go`) with bounded cache
+    TTL (`<= 60s`), bounded refresh retry delay (`5s`), >=2048-bit RSA check,
+    forbidden JOSE header rejection (`crit`, `jku`, `jwk`, `x5u`, `x5c`), exact
+    issuer, and exact single Backend audience.
+  - Rejects Core-only tokens (`aud=core-api`), browser ID tokens (`typ=JWT`),
+    and unknown signing keys fail-closed.
+  - **Forbids static admin/client bearer fallback** and legacy static-token
+    browser sessions when `federation.mode=integrated`.
+  - Job ownership uses issuer-qualified principal keys (`oidc:<sha256(iss\x00sub)>`);
+    Backend job administration is authorized exclusively by configured Backend
+    `admin_scopes`.
+- **Execution Delegation & Immutable Snapshots (`internal/infrastructure/securityclient/delegation.go`, `internal/infrastructure/coreclient`, `internal/modules/execution`):**
+  - Calls Keycloak's verified execution-delegation SPI
+    (`grant_type=urn:booeluo:params:oauth:grant-type:execution-delegation`,
+    `client_id=core-backend-execution`, `client-x509` mTLS with exact SPIFFE URI
+    SAN, strict parameter allowlist, local RS256 verification of `aud=core-execution`,
+    `scope=core.registry.execute`, `<= 60s` lifetime, `jti`, and signed
+    `core_resource_id`/`core_revision_id`/`core_job_id`/`act.sub` bindings).
+  - Redeems single-use grants at Core `POST /core/v1/execution-snapshot` and
+    atomically persists immutable snapshots (`core_execution_snapshots`,
+    migration `0048`) before execution begins.
+  - **Uncertain Redemption & HTTP 409 Policy:** HTTP `409` is never treated as a
+    local receipt. On `409` or uncertain transport/timeout outcomes, Backend
+    inspects `core_execution_snapshots` first, audits the attempt in
+    `core_redemption_attempts` (`replay_409_unverified` / `ambiguous`), and
+    mints a bounded replacement grant (new `jti`) only when a valid human
+    delegation token is present. Revision changes (`404` or mismatched local
+    revision) fail closed with `ErrRevisionChanged` and never silently change
+    the selected revision.
+- **Scoped Provider Secret Resolution (`internal/infrastructure/securityclient/openbao.go`):**
+  - Authenticates to OpenBao 2.7.4 via native certificate auth
+    (`POST /v1/auth/cert/login` over mTLS) and reads ONLY authorized,
+    version-pinned KV v2 paths (`GET /v1/<mount>/data/<prefix>/<name>?version=<v>`).
+  - Rejects soft-deleted/destroyed versions, policy denials, and non-allowlisted
+    or malformed `security:` references. Provider secret bytes stay strictly in
+    memory (`secrets.Secret`) and never enter Core, Frontend, NATS payloads,
+    logs, or `core_execution_snapshots`.
+- **Reloadable Peer TLS & Explicit Proxy Isolation (`internal/infrastructure/peertls`):**
+  - HTTPS-only (no plaintext fallback, no `InsecureSkipVerify`).
+  - Reloads rotated CA trust bundles (overlap + old-CA retirement) and workload
+    client leaf certificates on fresh handshakes without process restarts.
+  - Supports `native_tls` and `explicit_proxy` independently; an explicit proxy
+    outage fails closed with zero automatic direct bypass.
+- **Process-Local HTTP Admission Control (`internal/modules/ratelimit`, `internal/modules/api/rate_limit.go`):**
+  - Bounded process-local token-bucket rate limiter supporting both static
+    principals and dynamic OIDC subjects (bounded 4096-entry LRU; unauthenticated
+    callers share one anonymous bucket). Strictly process-local — NOT a global
+    distributed limit; distributed provider concurrency and budget remain in
+    PostgreSQL.
+- **Capability & Readiness Contract (`GET /v1/capabilities`, `GET /v1/jobs/{id}/execution-snapshot`):**
+  - Process liveness (`/health/live`) never depends on Core or Security.
+  - `/v1/capabilities` reports configured capabilities, live per-dependency
+    readiness (`database`, `security_oidc`, `security_openbao`, `core`), and
+    explicitly pending peer-contract flags.
+
+## 3. Rootless Podman & Quadlet Deployment Handoff
+
+Backend does **not** embed Caddy ingress, Kuma/Envoy control planes, or a second
+orchestrator. The main `booeluo` distribution repository consumes the following
+inputs and lifecycle hooks:
+
+- **Templates:** [deploy/quadlet/backend.env.example](../deploy/quadlet/backend.env.example)
+  and [deploy/config/booeluo.integrated.example.yaml](../deploy/config/booeluo.integrated.example.yaml).
+- **Renderer & Lifecycle Script:** [scripts/render-quadlets.py](../scripts/render-quadlets.py)
+  and [scripts/backend-lifecycle](../scripts/backend-lifecycle) (exposed in Make
+  via [deploy/quadlet.mk](../deploy/quadlet.mk)).
+- **Uniform Targets:**
+  - `make quadlet-build` (or `scripts/backend-lifecycle build`): Rootless Podman
+    builds of pinned scratch non-root (`65532:65532`) role images (`api`,
+    `migrate`, `coordinator`, `outbox`, `worker-embedding`, `worker-vision`,
+    `worker-attributes`, `worker-ingestion`, `worker-metadata`).
+  - `make quadlet-render QUADLET_OUT=<empty-dir>` / `make quadlet-install QUADLET_FROM=<dir>` / `make quadlet-uninstall`:
+    renders hardened Quadlets (`ReadOnly=true`, `DropCapability=ALL`,
+    `NoNewPrivileges=true`, bounded `--memory`/`--pids-limit`/`--cpus`,
+    `noexec,nosuid,nodev` tmpfs, internal private DB/NATS network with zero
+    public DB/NATS ports, loopback-only API port), verifies ownership markers,
+    and atomically publishes systemd user unit links.
+  - **Explicit One-Time Steps (separate from routine `up`):**
+    `make quadlet-provision` (DB role provisioning) and `make quadlet-migrate`
+    (PostgreSQL migrations + JetStream provisioning).
+  - **Routine Lifecycle:** `make quadlet-up`, `make quadlet-down`,
+    `make quadlet-restart`, `make quadlet-status`, `make quadlet-logs`,
+    `make quadlet-test`.
+- **OCI / GHCR Packaging Proposal:** Child CI may build and sign multi-role OCI
+  images (`ghcr.io/sukanemoero/booeluo-backend-processing-<role>@sha256:...`)
+  pinned by digest in main `booeluo`'s version lock. **This is a proposed
+  handoff only; no images are published by this branch.**
+
+## 4. Migration and Rollback Procedure (`0048_core_execution_snapshots.sql`)
+
+Migration [0048_core_execution_snapshots.sql](../internal/infrastructure/postgres/migrations/0048_core_execution_snapshots.sql)
+is additive and preserves all historical tables, vectors, job pins, and triggers
+from `0001`–`0047`:
+
+1. **Pre-Migration Backup:** Quiesce Backend roles (`down`), take a verified
+   encrypted backup of Processing PostgreSQL, staging/artifact volumes, local
+   configuration, and (if migrating from legacy Managed AI) the existing
+   `master.key`.
+2. **Apply Explicitly:** Run `make quadlet-migrate` (or `cmd/migrate`) as the
+   dedicated `booeluo_migrator` role. Never run migrations automatically inside
+   routine `up`.
+3. **Preserve Legacy Lineage:** When operators export legacy local Managed AI
+   revisions (`ai_registry_*` from `0037`–`0047`) into Core, record each mapped
+   `(legacy_kind, legacy_id, legacy_revision) -> (core_kind, core_resource_id, core_revision_id)`
+   tuple in `ai_registry_core_migration_map`. Historical `jobs`, `provider_profiles`,
+   `ai_registry_execution_definitions`, `ai_registry_managed_spaces`, and
+   `ai_upload_batch_pins` remain untouched and readable.
+4. **Rollback:** Because `0048` does not alter or drop `0001`–`0047` objects, an
+   older same-major image running in `standalone` mode can be restored against a
+   pre-`0048` backup in isolation without data loss. Do **not** run destructive
+   `DROP TABLE` on `core_execution_snapshots` or `core_redemption_attempts` if
+   integrated jobs have already redeemed Core grants; retain audit records or
+   restore the paired pre-upgrade snapshot after reconciling active work.
+
+## 5. Concise Proposals for Pending Peer Contracts (NOT Implemented as Live Endpoints)
+
+The following six peer contracts remain open and require cross-repository
+agreement before enabling live end-to-end flows:
+
+1. **Backend API OIDC Audience & Scopes (`booeluo-security`):**
+   - Proposal: register exact single audience `backend-api` (distinct from
+     `core-api` and `core-execution`), RFC 9068 `at+jwt` RS256, `<= 300s` TTL,
+     with scopes `backend.jobs.read`, `backend.jobs.write`, and
+     `backend.jobs.admin`.
+2. **BFF-to-Backend Token Acquisition (`booeluo-frontend` + `booeluo-security`):**
+   - Proposal: configure a dedicated confidential OIDC client (`backend-bff`)
+     for Frontend Gateway to obtain `aud=backend-api` access tokens for Backend
+     API calls, keeping browser tokens strictly server-side in the Gateway BFF
+     and distinct from `core-api-client` tokens used for human execution
+     delegation.
+3. **Long-Running Async Authorization & Revocation Policy (`booeluo-security` + `booeluo-core` + `booeluo-backend`):**
+   - Proposal: define bounded revocation freshness for queued/long-running jobs
+     (e.g., Backend subscribes to Security RFC 8962 back-channel logout /
+     performs RFC 7662 introspection on high-risk actions, cancels queued
+     unstarted jobs on subject revocation while preserving already-persisted
+     immutable snapshot audit trails and committed originals).
+4. **Exact OpenBao `credential_ref` Version Mapping (`booeluo-core` + `booeluo-security`):**
+   - Proposal: extend Core `connection` revision settings (OpenAPI v1.2) with an
+     optional immutable `credential_version` integer (`>= 1`) alongside
+     `credential_ref: "security:<name>"`, replacing Backend's temporary static
+     `federation.openbao.pinned_versions` map.
+5. **Separated Media Ingestion & Authorized Tag Writeback (`booeluo-core`):**
+   - Core `f73a7716` owns its guarded direct-upload pipeline
+     (`POST /post/create.json`) and rejects Backend scan attestations.
+   - Proposal: keep Core as sole canonical upload gate; add two explicitly
+     scoped Core service APIs (requiring dedicated service audience/scope,
+     never bypassing Core ACLs or upload validation):
+     - `GET /core/v1/posts/{id}/original` (streaming read-only verified original
+       + `X-Content-SHA256` header for Backend AI workers), and
+     - `POST /core/v1/posts/{id}/tags/additive` (idempotent additive tag
+       writeback with `Idempotency-Key`, optimistic generation/tag guard, and
+       human-suppression enforcement).
+6. **Final Platform Mesh & Deployment Bundle Schema (`booeluo`):**
+   - Proposal: pin Backend OCI role image digests, non-secret `booeluo.yaml`
+     generation, tmpfs trust/secret directory layout, and explicit proxy
+     (`BACKEND_TRANSPORT_MODE=explicit_proxy` + Kuma/Envoy loopback listener)
+     qualification in `booeluo` after cross-user Rootless Podman mesh testing.

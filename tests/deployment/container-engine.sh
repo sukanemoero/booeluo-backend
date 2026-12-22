@@ -6,7 +6,7 @@ work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 cd "$root"
 cp --parents Makefile deploy/postgres/processing.mk deploy/moebooru/booru.mk \
-  deploy/backup/backup.mk deploy/lifecycle.mk deploy/deployment-check.mk deploy/compose-compat.sh "$work"
+  deploy/backup/backup.mk deploy/lifecycle.mk deploy/deployment-check.mk deploy/quadlet.mk deploy/compose-compat.sh "$work"
 cd "$work"
 unset CONTAINER_ENGINE COMPOSE COMPOSE_PROVIDER DOTENV_FILE COMPOSE_ENV_FILE MAKEFLAGS GNUMAKEFLAGS MFLAGS MAKEOVERRIDES MAKELEVEL
 unset BOOELUO_LEGACY_SUPERUSER AI_IMPORT_DRAFT_ONLY

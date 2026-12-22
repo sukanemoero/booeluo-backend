@@ -26,7 +26,8 @@ This page describes what booeluo protects against today, how, and what it delibe
 
 ### Authentication and authorization
 
-- Every `/v1/*` route and `/metrics` requires `Authorization: Bearer <token>`. Principals are configured in `api.principals` with a name, a role (`client` or `admin`) and a token. Tokens must be 32..1024 printable ASCII characters. Only their SHA-256 digests are kept in memory, and a presented token is compared with every digest in constant time without an early exit.
+- **Integrated four-service mode (`federation.mode: integrated`, R3):** When enabled, Backend validates RFC 9068 RS256 OIDC access tokens against Security's Keycloak JWKS with exact Backend audience, forbids static `api.principals` fallback and legacy static-token browser sessions, enforces Core single-use execution-grant redemption before execution, and resolves pinned provider secrets strictly in memory from OpenBao via native certificate auth. See [four-service-integration.md](four-service-integration.md).
+- **Standalone mode (default):** Every `/v1/*` route and `/metrics` requires `Authorization: Bearer <token>`. Principals are configured in `api.principals` with a name, a role (`client` or `admin`) and a token. Tokens must be 32..1024 printable ASCII characters. Only their SHA-256 digests are kept in memory, and a presented token is compared with every digest in constant time without an early exit.
 - A missing, malformed or unknown token is `401` with `WWW-Authenticate`; a client on an admin route is `403`.
 - **Browser sessions (S7a, off by default).** These rules apply:
   - `POST /v1/session` exchanges a principal token once for a random session ID in an `HttpOnly`, `SameSite=Strict`, `Path=/` cookie. The cookie is `__Host-` prefixed and Secure unless `secure_cookie: false`, which is allowed only on a loopback listener.
