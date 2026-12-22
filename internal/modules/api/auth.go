@@ -13,8 +13,9 @@ const maxTokenLen = 1024
 
 // principal is an authenticated caller.
 type principal struct {
-	name  string
-	admin bool
+	name    string
+	admin   bool
+	dynamic bool
 	// session is the cookie value when the request was authenticated by a
 	// browser session (S7a), with its CSRF token and expiry.
 	session string

@@ -734,6 +734,7 @@ func defaults() Config {
 		Writeback:  defaultWriteback(),
 		Lifecycle:  defaultLifecycle(),
 		API: APIConfig{
+			RateLimitRPM:  600,
 			ListenAddress: DefaultAPIListenAddress, MaxBodyBytes: 16 << 10,
 			ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 15 * time.Second, WriteTimeout: 30 * time.Second,
 			IdleTimeout: time.Minute, RequestTimeout: 10 * time.Second, DefaultPageSize: 20, MaxPageSize: 100,

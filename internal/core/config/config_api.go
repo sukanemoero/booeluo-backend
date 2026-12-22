@@ -101,6 +101,10 @@ var (
 
 // APIConfig configures the HTTP API role.
 type APIConfig struct {
+	// RateLimitRPM bounds process-local HTTP admission per principal and route
+	// class (API, media, stream). Zero disables request-rate throttling, never
+	// auth or distributed PostgreSQL quotas.
+	RateLimitRPM int                   `yaml:"rate_limit_rpm"`
 	AIManagement APIAIManagementConfig `yaml:"ai_management"`
 	// Postgres optionally overrides the top-level postgres baseline for this
 	// role; see PostgresOverride.
@@ -326,6 +330,9 @@ func principalTokenEnvName(name string) string {
 
 func (a APIConfig) validate() []error {
 	var errs []error
+	if a.RateLimitRPM < 0 || a.RateLimitRPM > 600000 {
+		errs = append(errs, fmt.Errorf("api.rate_limit_rpm must be between 0 and 600000"))
+	}
 	add := func(format string, args ...any) { errs = append(errs, fmt.Errorf(format, args...)) }
 	durationIn := func(key string, v, lo, hi time.Duration) {
 		if v < lo || v > hi {

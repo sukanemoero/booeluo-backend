@@ -326,6 +326,7 @@ func applyEnv(cfg *Config, lookup func(string) (string, bool)) error {
 		{"WORKER_STAGING_ROOT", str(&cfg.Worker.StagingRoot)},
 		{"WORKER_MAX_INPUT_BYTES", integer64(&cfg.Worker.MaxInputBytes)},
 		{"API_LISTEN_ADDRESS", str(&cfg.API.ListenAddress)},
+		{"API_RATE_LIMIT_RPM", integer(&cfg.API.RateLimitRPM)},
 		{"API_TLS_CERT_FILE", str(&cfg.API.TLS.CertFile)},
 		{"API_TLS_KEY_FILE", str(&cfg.API.TLS.KeyFile)},
 		{"API_TLS_DIR", str(&cfg.API.TLS.Dir)},

@@ -206,6 +206,7 @@ func options(a config.APIConfig, log *slog.Logger) api.Options {
 	}
 	formats, _ := a.Uploads.Formats() // validated by config.Load
 	return api.Options{
+		RateLimitRPM: a.RateLimitRPM,
 		Uploads: api.UploadOptions{Enabled: a.Uploads.Enabled, MaxBytes: a.Uploads.MaxBytes, MaxPixels: a.Uploads.MaxPixels,
 			AllowedFormats: formats, DefaultPlan: a.Uploads.Plan(),
 			MaxBytesPerPrincipal: a.Uploads.PrincipalMaxBytes(), MaxFilesPerPrincipal: a.Uploads.PrincipalMaxFiles()},
