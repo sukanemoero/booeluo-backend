@@ -89,13 +89,18 @@ BACKEND_INSTANCE="$INSTANCE" BACKEND_CONFIG_FILE="$WORK/booeluo.yaml" BACKEND_RU
 # Verify systemd user-unit generation with real Podman Quadlet generator.
 echo "=== [STATIC] 2. Verifying systemd user-unit generation via Podman Quadlet generator ==="
 quadlet_bin=""
-for cand in /usr/libexec/podman/quadlet /usr/lib/systemd/user-generators/podman-user-generator; do
+for cand in /usr/libexec/podman/quadlet /usr/lib/podman/quadlet /usr/lib/systemd/user-generators/podman-user-generator; do
   if [[ -x "$cand" ]]; then quadlet_bin="$cand"; break; fi
 done
 [[ -n "$quadlet_bin" ]] || { echo "FAIL: Podman Quadlet generator binary not found" >&2; exit 1; }
 
 GEN_OUT="$WORK/quadlet-generated.txt"
-QUADLET_UNIT_DIRS="$OUT_FULL" "$quadlet_bin" --user --dryrun >"$GEN_OUT" 2>"$WORK/quadlet-gen.err"
+if ! QUADLET_UNIT_DIRS="$OUT_FULL" "$quadlet_bin" --user --dryrun >"$GEN_OUT" 2>"$WORK/quadlet-gen.err"; then
+  echo "FAIL: Quadlet generator rejected rendered units (Podman version follows)" >&2
+  "$ENGINE" --version >&2
+  cat "$WORK/quadlet-gen.err" >&2
+  exit 1
+fi
 for svc in "${INSTANCE}-internal-network.service" "${INSTANCE}-postgres.service" "${INSTANCE}-nats.service" \
            "${INSTANCE}-api.service" "${INSTANCE}-worker-ingestion.service" "${INSTANCE}-worker-metadata.service"; do
   grep -qF "$svc" "$GEN_OUT" || { echo "FAIL: Quadlet generator did not emit $svc" >&2; cat "$WORK/quadlet-gen.err" >&2; exit 1; }
