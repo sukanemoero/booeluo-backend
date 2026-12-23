@@ -44,6 +44,9 @@ import (
 	"github.com/sukanemoero/booeluo-backend/internal/core/health"
 	"github.com/sukanemoero/booeluo-backend/internal/core/heartbeat"
 	"github.com/sukanemoero/booeluo-backend/internal/core/jobs"
+	"github.com/sukanemoero/booeluo-backend/internal/core/secrets"
+	"github.com/sukanemoero/booeluo-backend/internal/infrastructure/coreclient"
+	"github.com/sukanemoero/booeluo-backend/internal/modules/execution"
 )
 
 // ScopeCreateJob is the idempotency scope of POST /v1/jobs. Idempotency keys
@@ -166,6 +169,26 @@ type Stores struct {
 	AIConfigurations airegistry.ConfigurationManager
 	// CoreSnapshots serves GET /v1/jobs/{id}/execution-snapshot (R3).
 	CoreSnapshots federation.SnapshotStore
+	// ExecutionCoordinator coordinates Security delegation, Core single-use
+	// execution-snapshot redemption, 409 non-receipt reconciliation, and
+	// OpenBao credential resolution when federation is enabled.
+	ExecutionCoordinator ExecutionCoordinator
+	// CoreMedia forwards Core v1.2 media ingestion / original read / additive
+	// tag writeback when Core v1.2 federation mode is enabled.
+	CoreMedia CoreMediaClient
+}
+
+// ExecutionCoordinator is the narrow coordinator interface wired by cmd/api.
+type ExecutionCoordinator interface {
+	AcquireSnapshot(ctx context.Context, req execution.AcquireRequest) (federation.StoredSnapshot, error)
+	ResolveCredentials(ctx context.Context, snap federation.StoredSnapshot, versionPins map[string]int) (map[string]federation.SecretMaterial, error)
+}
+
+// CoreMediaClient is the narrow Core v1.2 media/writeback interface wired by cmd/api.
+type CoreMediaClient interface {
+	OpenOriginal(ctx context.Context, postID int64, bearerToken secrets.Secret, maxBytes int64) (coreclient.OriginalMedia, error)
+	WriteTagsAdditive(ctx context.Context, postID int64, bearerToken secrets.Secret, body coreclient.AdditiveTagRequest) (coreclient.AdditiveTagResponse, error)
+	SubmitIngestion(ctx context.Context, bearerToken secrets.Secret, idempotencyKey, filename string, fileBytes []byte, tags, rating string) (coreclient.IngestionResponse, error)
 }
 
 // PrincipalConfig declares one API caller.

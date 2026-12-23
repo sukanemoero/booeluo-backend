@@ -144,6 +144,74 @@ paths:
         '401': {$ref: '#/components/responses/Unauthorized'}
         '404': {$ref: '#/components/responses/NotFound'}
         '503': {$ref: '#/components/responses/Unavailable'}
+    post:
+      tags: [jobs]
+      operationId: redeemJobExecutionSnapshot
+      summary: Redeem and durably persist a Core execution snapshot for a job
+      description: |
+        Coordinates Security execution-delegation, Core single-use execution-snapshot
+        redemption, and 409 non-receipt reconciliation when federation is enabled.
+        Provider secret bytes are never stored or returned.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: {type: string, format: uuid}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [core_resource_id, core_revision_id]
+              properties:
+                core_resource_id: {type: integer, minimum: 1}
+                core_revision_id: {type: integer, minimum: 1}
+                subject_token: {type: string}
+      responses:
+        '200':
+          description: Persisted non-secret execution snapshot metadata.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [job_id, persisted, attempts]
+                properties:
+                  job_id: {type: string, format: uuid}
+                  persisted: {type: boolean}
+                  snapshot_id: {type: string}
+                  attempts:
+                    type: array
+                    items: {type: object}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/Conflict'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+  /v1/core/ingestions:
+    post:
+      tags: [uploads]
+      operationId: forwardCoreIngestion
+      summary: Forward a media upload to Core v1.2 mandatory ingestion gate
+      description: |
+        Forwards a multipart image upload with `Idempotency-Key` and user
+        `X-Core-Bearer-Token` to Core `POST /core/v1/ingestions` when Core v1.2
+        federation mode is enabled. Never sends scan attestations.
+      responses:
+        '201':
+          description: Core ingestion publication response.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ingestion_id: {type: string}
+                  post_id: {type: integer}
+                  sha256: {type: string}
+                  status: {type: string}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '409': {$ref: '#/components/responses/Conflict'}
+        '503': {$ref: '#/components/responses/Unavailable'}
   /v1/jobs:
     post:
       tags: [jobs]

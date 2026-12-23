@@ -2,14 +2,19 @@ package api
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"io"
 	"net/http"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/sukanemoero/booeluo-backend/internal/core/federation"
 	"github.com/sukanemoero/booeluo-backend/internal/core/health"
 	"github.com/sukanemoero/booeluo-backend/internal/core/jobs"
+	"github.com/sukanemoero/booeluo-backend/internal/core/secrets"
+	"github.com/sukanemoero/booeluo-backend/internal/modules/execution"
 )
 
 // PeerReadinessProbes supplies optional non-blocking per-dependency readiness
@@ -24,6 +29,8 @@ type PeerReadinessProbes struct {
 var federationRouteTable = []routeSpec{
 	{http.MethodGet, "/v1/capabilities", authNone, false, (*Server).capabilities},
 	{http.MethodGet, "/v1/jobs/{id}/execution-snapshot", authClient, false, (*Server).jobExecutionSnapshot},
+	{http.MethodPost, "/v1/jobs/{id}/execution-snapshot", authClient, false, (*Server).redeemJobExecutionSnapshot},
+	{http.MethodPost, "/v1/core/ingestions", authClient, false, (*Server).forwardCoreIngestion},
 }
 
 type capabilitiesResponse struct {
@@ -73,13 +80,14 @@ func (s *Server) capabilities(w http.ResponseWriter, r *http.Request, _ *princip
 			"ai_runtime":                s.opts.ProvidersEnabled,
 			"vector_search":             s.st.Knowledge != nil,
 			"knowledge_graph":           s.st.Knowledge != nil,
-			"core_execution_snapshots":  s.st.CoreSnapshots != nil,
-			"security_oidc":             s.opts.TokenVerifier != nil,
-			"security_openbao":          s.opts.PeerReadiness.SecurityOpenBao != nil,
-			"legacy_booru_bff":          s.st.Booru != nil,
-			"legacy_local_registry":     s.st.AIDrafts != nil,
-			"separated_media_ingestion": false,
-			"separated_tag_writeback":   false,
+			"core_execution_snapshots":   s.st.CoreSnapshots != nil,
+			"core_execution_coordinator": s.st.ExecutionCoordinator != nil,
+			"security_oidc":              s.opts.TokenVerifier != nil,
+			"security_openbao":           s.opts.PeerReadiness.SecurityOpenBao != nil,
+			"legacy_booru_bff":           s.st.Booru != nil,
+			"legacy_local_registry":      s.st.AIDrafts != nil,
+			"separated_media_ingestion":  s.st.CoreMedia != nil,
+			"separated_tag_writeback":    s.st.CoreMedia != nil,
 		},
 		Dependencies: map[string]string{
 			"database":         dbStatus,
@@ -195,6 +203,171 @@ func (s *Server) jobExecutionSnapshot(w http.ResponseWriter, r *http.Request, p 
 	}
 	w.Header().Set("Cache-Control", "no-store")
 	s.writeJSON(w, r, http.StatusOK, out)
+}
+
+type redeemExecutionSnapshotRequest struct {
+	CoreResourceID int64  `json:"core_resource_id"`
+	CoreRevisionID int64  `json:"core_revision_id"`
+	SubjectToken   string `json:"subject_token,omitempty"`
+}
+
+// redeemJobExecutionSnapshot coordinates Security execution-delegation, Core
+// single-use execution-snapshot redemption, and 409 non-receipt reconciliation
+// for an authorized job owner/admin when federation is enabled.
+func (s *Server) redeemJobExecutionSnapshot(w http.ResponseWriter, r *http.Request, p *principal) {
+	if s.st.ExecutionCoordinator == nil {
+		s.writeError(w, r, errNotEnabled)
+		return
+	}
+	id := r.PathValue("id")
+	if !uuidRe.MatchString(id) {
+		s.writeError(w, r, errNotFound)
+		return
+	}
+	job, err := s.st.Jobs.Get(r.Context(), id)
+	if err != nil {
+		if errors.Is(err, jobs.ErrNotFound) {
+			s.writeError(w, r, errNotFound)
+			return
+		}
+		s.storeError(w, r, "get job for execution snapshot redemption", err)
+		return
+	}
+	if !p.canSee(job.Principal) {
+		s.writeError(w, r, errNotFound)
+		return
+	}
+	var req redeemExecutionSnapshotRequest
+	dec := json.NewDecoder(io.LimitReader(r.Body, 16<<10))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&req); err != nil {
+		s.writeError(w, r, badRequest("invalid_json", "invalid execution snapshot redemption request"))
+		return
+	}
+	if req.CoreResourceID < 1 || req.CoreRevisionID < 1 {
+		s.writeError(w, r, badRequest("invalid_argument", "core_resource_id and core_revision_id must be positive"))
+		return
+	}
+	rawSubject := strings.TrimSpace(req.SubjectToken)
+	if rawSubject == "" {
+		rawSubject = strings.TrimSpace(r.Header.Get("X-Core-Delegation-Token"))
+	}
+	stored, err := s.st.ExecutionCoordinator.AcquireSnapshot(r.Context(), execution.AcquireRequest{
+		JobID:          job.ID,
+		CoreResourceID: req.CoreResourceID,
+		CoreRevisionID: req.CoreRevisionID,
+		SubjectToken:   secrets.New(rawSubject),
+	})
+	if err != nil {
+		switch {
+		case errors.Is(err, federation.ErrDelegationRequired), errors.Is(err, federation.ErrUnauthorized):
+			s.writeError(w, r, errUnauthorized)
+		case errors.Is(err, federation.ErrInsufficientAssurance), errors.Is(err, federation.ErrForbidden):
+			s.writeError(w, r, errForbidden)
+		case errors.Is(err, federation.ErrGrantConsumed), errors.Is(err, federation.ErrRevisionChanged):
+			s.writeError(w, r, &apiError{status: http.StatusConflict, code: "execution_snapshot_conflict", message: err.Error()})
+		case errors.Is(err, federation.ErrCoreUnavailable), errors.Is(err, federation.ErrSecurityUnavailable):
+			s.writeError(w, r, &apiError{status: http.StatusServiceUnavailable, code: "peer_unavailable", message: "federation peer temporarily unavailable", retryAfter: 5})
+		default:
+			s.storeError(w, r, "acquire execution snapshot", err)
+		}
+		return
+	}
+	out := executionSnapshotResponse{
+		JobID:            stored.JobID,
+		Persisted:        true,
+		CoreResourceID:   stored.CoreResourceID,
+		CoreRevisionID:   stored.CoreRevisionID,
+		SnapshotID:       stored.SnapshotID,
+		GrantJTI:         stored.GrantJTI,
+		WorkloadIdentity: stored.WorkloadIdentity,
+		PersistedAt:      timestamp(stored.CreatedAt),
+		Attempts:         []executionAttemptView{},
+	}
+	if refs, rerr := stored.Snapshot.CredentialRefs(); rerr == nil {
+		out.CredentialRefs = refs
+	}
+	if s.st.CoreSnapshots != nil {
+		if attempts, aerr := s.st.CoreSnapshots.ListAttemptsByJob(r.Context(), job.ID); aerr == nil {
+			for _, a := range attempts {
+				out.Attempts = append(out.Attempts, executionAttemptView{
+					ID:             a.ID,
+					GrantJTI:       a.GrantJTI,
+					CoreResourceID: a.CoreResourceID,
+					CoreRevisionID: a.CoreRevisionID,
+					State:          string(a.State),
+					SnapshotID:     a.SnapshotID,
+					HTTPStatus:     a.HTTPStatus,
+					ErrorCode:      a.ErrorCode,
+					CreatedAt:      timestamp(a.CreatedAt),
+					UpdatedAt:      timestamp(a.UpdatedAt),
+				})
+			}
+		}
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	s.writeJSON(w, r, http.StatusOK, out)
+}
+
+// forwardCoreIngestion delegates media ingestion to Core v1.2's mandatory
+// ClamAV/decode gate (POST /core/v1/ingestions) when Core v1.2 mode is enabled.
+func (s *Server) forwardCoreIngestion(w http.ResponseWriter, r *http.Request, _ *principal) {
+	if s.st.CoreMedia == nil {
+		s.writeError(w, r, errNotEnabled)
+		return
+	}
+	coreToken := strings.TrimSpace(r.Header.Get("X-Core-Bearer-Token"))
+	if coreToken == "" {
+		s.writeError(w, r, errUnauthorized)
+		return
+	}
+	idemKey := strings.TrimSpace(r.Header.Get("Idempotency-Key"))
+	if idemKey == "" {
+		s.writeError(w, r, badRequest("missing_idempotency_key", "Idempotency-Key header is required"))
+		return
+	}
+	maxBytes := s.opts.Uploads.MaxBytes
+	if maxBytes <= 0 {
+		maxBytes = 16 << 20
+	}
+	r.Body = http.MaxBytesReader(w, r.Body, maxBytes+(1<<20))
+	if err := r.ParseMultipartForm(4 << 20); err != nil {
+		s.writeError(w, r, badRequest("invalid_multipart", "invalid multipart upload body"))
+		return
+	}
+	file, header, err := r.FormFile("file")
+	if err != nil {
+		s.writeError(w, r, badRequest("missing_file", "multipart field 'file' is required"))
+		return
+	}
+	defer file.Close()
+	data, err := io.ReadAll(io.LimitReader(file, maxBytes+1))
+	if err != nil {
+		s.writeError(w, r, badRequest("read_failed", "unable to read upload file"))
+		return
+	}
+	if int64(len(data)) > maxBytes {
+		s.writeError(w, r, &apiError{status: http.StatusRequestEntityTooLarge, code: "payload_too_large", message: "upload exceeds max bytes"})
+		return
+	}
+	filename := "upload.bin"
+	if header != nil && header.Filename != "" {
+		filename = header.Filename
+	}
+	res, err := s.st.CoreMedia.SubmitIngestion(r.Context(), secrets.New(coreToken), idemKey, filename, data, r.FormValue("tags"), r.FormValue("rating"))
+	if err != nil {
+		switch {
+		case errors.Is(err, federation.ErrUnauthorized):
+			s.writeError(w, r, errUnauthorized)
+		case errors.Is(err, federation.ErrGrantConsumed):
+			s.writeError(w, r, &apiError{status: http.StatusConflict, code: "ingestion_conflict", message: err.Error()})
+		default:
+			s.writeError(w, r, &apiError{status: http.StatusServiceUnavailable, code: "core_unavailable", message: "core ingestion unavailable", retryAfter: 5})
+		}
+		return
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	s.writeJSON(w, r, http.StatusCreated, res)
 }
 
 func (s *Server) authorizeIntegrated(r *http.Request, level authLevel) (*principal, *apiError) {

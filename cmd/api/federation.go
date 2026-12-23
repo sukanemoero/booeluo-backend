@@ -89,6 +89,7 @@ func wireFederation(cfg *config.Config, pool *pgxpool.Pool, stores *api.Stores, 
 			return fmt.Errorf("federation core: %w", err)
 		}
 		coreClient = core
+		stores.CoreMedia = core
 		opts.PeerReadiness.Core = core.Readiness
 	}
 
@@ -106,9 +107,11 @@ func wireFederation(cfg *config.Config, pool *pgxpool.Pool, stores *api.Stores, 
 		if err != nil {
 			return fmt.Errorf("federation delegation: %w", err)
 		}
-		if _, err := execution.NewCoordinator(delegator, coreClient, stores.CoreSnapshots, baoClient, execution.Options{}); err != nil {
+		coord, err := execution.NewCoordinator(delegator, coreClient, stores.CoreSnapshots, baoClient, execution.Options{})
+		if err != nil {
 			return fmt.Errorf("federation execution coordinator: %w", err)
 		}
+		stores.ExecutionCoordinator = coord
 	}
 
 	if f.IsIntegrated() {
