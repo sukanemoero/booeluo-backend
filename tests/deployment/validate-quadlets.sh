@@ -105,10 +105,21 @@ for svc in "${INSTANCE}-internal-network.service" "${INSTANCE}-postgres.service"
            "${INSTANCE}-api.service" "${INSTANCE}-worker-ingestion.service" "${INSTANCE}-worker-metadata.service"; do
   grep -qF "$svc" "$GEN_OUT" || { echo "FAIL: Quadlet generator did not emit $svc" >&2; cat "$WORK/quadlet-gen.err" >&2; exit 1; }
 done
-grep -q -- '--internal' "$GEN_OUT"
-grep -q -- '--cap-drop all' "$GEN_OUT"
-grep -q -- '--read-only' "$GEN_OUT"
-grep -q -- '--security-opt=no-new-privileges' "$GEN_OUT"
+# Podman releases differ in flag spelling (space vs equals, ALL vs all).
+# Require the same security semantics and report the specific failed assertion.
+assert_generated_flag() {
+  local description="$1" pattern="$2"
+  if ! grep -Eiq -- "$pattern" "$GEN_OUT"; then
+    echo "FAIL: generated units missing $description" >&2
+    "$ENGINE" --version >&2
+    cat "$WORK/quadlet-gen.err" >&2
+    exit 1
+  fi
+}
+assert_generated_flag "internal network" '(^|[[:space:]])--internal([[:space:]]|=true|$)'
+assert_generated_flag "drop all capabilities" '(^|[[:space:]])--cap-drop[=[:space:]]+all([[:space:]]|$)'
+assert_generated_flag "read-only rootfs" '(^|[[:space:]])--read-only([[:space:]]|=true|$)'
+assert_generated_flag "no new privileges" '(^|[[:space:]])--security-opt[=[:space:]]+no-new-privileges([[:space:]]|=true|$)'
 echo "[STATIC] Quadlet rendering, security baseline, and systemd user-unit generation: PASS"
 
 echo "=== [RUNTIME] 3. Live Rootless Podman runtime verification of PG18 and NATS 2.15.3 ==="
