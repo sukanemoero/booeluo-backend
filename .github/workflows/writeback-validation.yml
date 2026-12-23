@@ -1,6 +1,7 @@
 name: Writeback validation
 
-on:
+'on':
+  workflow_call:
   workflow_dispatch:
   push:
     branches:
@@ -43,8 +44,8 @@ permissions:
   contents: read
 
 concurrency:
-  group: writeback-validation-${{ github.ref }}
-  cancel-in-progress: true
+  group: writeback-validation-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref_type != 'tag' }}
 
 jobs:
   writeback-backend:
@@ -63,20 +64,19 @@ jobs:
           set -euo pipefail
           test "$(git rev-parse --show-object-format)" = "sha256"
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
-      - uses: actions/setup-go@v6
-        with:
-          go-version-file: go.mod
-          cache: true
-      - name: Go format (writeback packages), vet, and build
+      - name: Go format, vet, build, unit and race tests
         shell: bash
         run: |
+          test "$(podman --remote=false info --format '{{.Host.Security.Rootless}}')" = true
+          go_image=$(sed -n 's/^ARG GO_IMAGE=//p' Dockerfile)
+          podman run -i --name go-checks --userns=keep-id --security-opt=no-new-privileges \
+            -v "$PWD:/workspace:ro" -w /workspace -e HOME=/tmp \
+            -e GOPATH=/tmp/go -e GOTOOLCHAIN=local "$go_image" bash -seuo pipefail <<'BASH'
           set -euo pipefail
           out="$(gofmt -l ./internal/modules/writeback ./internal/modules/s5wire ./internal/infrastructure/moebooru ./internal/modules/semanticsteps)"
           if [ -n "$out" ]; then echo "gofmt needed:"; echo "$out"; exit 1; fi
           go vet ./...
           go build ./cmd/...
-      - name: Writeback unit tests
-        run: |
           go test -count=1 \
             ./internal/modules/writeback/... \
             ./internal/modules/s5wire/... \
@@ -85,8 +85,6 @@ jobs:
             ./internal/core/jobs/... \
             ./internal/infrastructure/moebooru/... \
             ./internal/modules/semanticsteps/...
-      - name: Writeback race tests
-        run: |
           go test -race -count=1 \
             ./internal/modules/writeback/... \
             ./internal/modules/s5wire/... \
@@ -95,3 +93,8 @@ jobs:
             ./internal/core/jobs/... \
             ./internal/infrastructure/moebooru/... \
             ./internal/modules/semanticsteps/...
+          BASH
+      - name: Collect sanitized diagnostics on failure
+        if: failure()
+        shell: bash
+        run: CONTAINER_ENGINE=podman bash deploy/collect-diagnostics.sh "" 60

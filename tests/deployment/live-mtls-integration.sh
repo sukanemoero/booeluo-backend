@@ -39,6 +39,20 @@ V_NATS_PW="${PROJECT}-nats-pw-data"
 WORK="$(mktemp -d "${TMPDIR:-/tmp}/booeluo-mtls-it.XXXXXX")"
 chmod 700 "$WORK"
 
+run_go() {
+  if [[ -z "${BOOELUO_MTLS_GO_IMAGE:-}" ]]; then
+    go "$@"
+    return
+  fi
+  mkdir -p "$WORK/go-cache" "$WORK/go-mod"
+  # The client uses the runner's loopback because server certificates name localhost.
+  "$ENGINE" run --rm --network=host --userns=keep-id --cap-drop=ALL \
+    --security-opt=no-new-privileges --env 'BOOELUO_TEST_*' \
+    --env HOME=/tmp --env GOCACHE=/go-cache --env GOMODCACHE=/go-mod --env GOFLAGS=-modcacherw --env GOTOOLCHAIN=local \
+    -v "$WORK/go-cache:/go-cache:rw" -v "$WORK/go-mod:/go-mod:rw" \
+    -v "$ROOT:/workspace:ro" -v "$WORK:$WORK:ro" -w /workspace "$BOOELUO_MTLS_GO_IMAGE" go "$@"
+}
+
 cleanup() {
   local rc=$?
   trap - EXIT
@@ -251,7 +265,7 @@ BOOELUO_TEST_POSTGRES_MTLS_CLIENT_CERT="$WORK/pg/client.crt" \
 BOOELUO_TEST_POSTGRES_MTLS_CLIENT_KEY="$WORK/pg/client.key" \
 BOOELUO_TEST_POSTGRES_MTLS_UNTRUSTED_CERT="$WORK/untrusted/client.crt" \
 BOOELUO_TEST_POSTGRES_MTLS_UNTRUSTED_KEY="$WORK/untrusted/client.key" \
-  go test -count=1 -v -run '^TestPostgres(VerifyFullCertAuthAndMigrations|RejectsUntrustedClientCert)$' ./internal/infrastructure/postgres/ \
+  run_go test -count=1 -v -run '^TestPostgres(VerifyFullCertAuthAndMigrations|RejectsUntrustedClientCert)$' ./internal/infrastructure/postgres/ \
   | tee "$WORK/logs/pg-mtls.log"
 
 for tname in TestPostgresVerifyFullCertAuthAndMigrations TestPostgresRejectsUntrustedClientCert; do
@@ -264,7 +278,7 @@ BOOELUO_TEST_NATS_MTLS_URL="tls://localhost:${NATS_MTLS_PORT}" \
 BOOELUO_TEST_NATS_MTLS_PKI_DIR="$WORK/secrets/nats" \
 BOOELUO_TEST_NATS_MTLS_UNTRUSTED_CERT="$WORK/untrusted/client.crt" \
 BOOELUO_TEST_NATS_MTLS_UNTRUSTED_KEY="$WORK/untrusted/client.key" \
-  go test -count=1 -v -run '^TestNATSVerifyAndMapACLEnforcement$' ./internal/infrastructure/natsjs/ \
+  run_go test -count=1 -v -run '^TestNATSVerifyAndMapACLEnforcement$' ./internal/infrastructure/natsjs/ \
   | tee "$WORK/logs/nats-mtls.log"
 
 grep -q -- "--- PASS: TestNATSVerifyAndMapACLEnforcement" "$WORK/logs/nats-mtls.log" || {
@@ -278,7 +292,7 @@ BOOELUO_TEST_POSTGRES_DSN="$PG_DSN" \
 BOOELUO_TEST_POSTGRES_TLS_DSN="postgres://booeluo_it:${PG_ADMIN_PW}@localhost:${PG_PORT}/booeluo_it" \
 BOOELUO_TEST_POSTGRES_TLS_CA="$WORK/pg/ca.crt" \
 BOOELUO_TEST_POSTGRES_TLS_OTHER_CA="$WORK/untrusted/ca.crt" \
-  go test -count=1 -parallel 4 -v ./internal/infrastructure/postgres/ \
+  run_go test -count=1 -parallel 4 -v ./internal/infrastructure/postgres/ \
   | tee "$WORK/logs/pg-it.log"
 
 for tname in TestTLSIntegrationFiles TestTLSIntegrationInlinePEM TestTLSIntegrationCNPGDirectory TestCoreExecutionSnapshots; do
@@ -299,7 +313,7 @@ BOOELUO_TEST_NATS_TLS_USER="nats_it" \
 BOOELUO_TEST_NATS_TLS_PASSWORD="$NATS_PW" \
 BOOELUO_TEST_NATS_TLS_CA="$WORK/secrets/nats/ca.crt" \
 BOOELUO_TEST_NATS_TLS_OTHER_CA="$WORK/untrusted/ca.crt" \
-  go test -count=1 -p 1 -v -run '^TestTLSIntegrationInlinePEM$' ./internal/infrastructure/natsjs/ \
+  run_go test -count=1 -p 1 -v -run '^TestTLSIntegrationInlinePEM$' ./internal/infrastructure/natsjs/ \
   | tee "$WORK/logs/nats-tls-it.log"
 
 grep -q -- "--- PASS: TestTLSIntegrationInlinePEM" "$WORK/logs/nats-tls-it.log"
@@ -311,7 +325,7 @@ BOOELUO_TEST_NATS_URL="tls://localhost:${NATS_TLS_PW_PORT}" \
 BOOELUO_TEST_NATS_USER="nats_it" \
 BOOELUO_TEST_NATS_PASSWORD="$NATS_PW" \
 BOOELUO_TEST_NATS_TLS_CA="$WORK/secrets/nats/ca.crt" \
-  go test -count=1 -p 1 -v ./internal/infrastructure/natsjs/ \
+  run_go test -count=1 -p 1 -v ./internal/infrastructure/natsjs/ \
   | tee "$WORK/logs/nats-it.log"
 
 for tname in TestProvisionAndVerify TestPublisherAndConsumer; do
