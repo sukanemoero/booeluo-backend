@@ -11,9 +11,9 @@ import (
 	"errors"
 	"fmt"
 
-	"github.com/sukanemoero/booeluo/internal/core/jobs"
-	"github.com/sukanemoero/booeluo/internal/infrastructure/postgres"
-	"github.com/sukanemoero/booeluo/internal/runtime/worker"
+	"github.com/sukanemoero/booeluo-backend/internal/core/jobs"
+	"github.com/sukanemoero/booeluo-backend/internal/infrastructure/postgres"
+	"github.com/sukanemoero/booeluo-backend/internal/runtime/worker"
 )
 
 // StoredStore is the durable access verify_stored needs (postgres.StepStore).

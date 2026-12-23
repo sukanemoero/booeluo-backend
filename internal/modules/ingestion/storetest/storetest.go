@@ -22,8 +22,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/sukanemoero/booeluo/internal/core/jobs"
-	"github.com/sukanemoero/booeluo/internal/core/storage"
+	"github.com/sukanemoero/booeluo-backend/internal/core/jobs"
+	"github.com/sukanemoero/booeluo-backend/internal/core/storage"
 )
 
 // Method names for fault injection and the call log.

@@ -47,20 +47,24 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/sukanemoero/booeluo/internal/core/config"
-	corehealth "github.com/sukanemoero/booeluo/internal/core/health"
-	coreheartbeat "github.com/sukanemoero/booeluo/internal/core/heartbeat"
-	"github.com/sukanemoero/booeluo/internal/core/jobs"
-	"github.com/sukanemoero/booeluo/internal/core/lifecycle"
-	"github.com/sukanemoero/booeluo/internal/core/logging"
-	"github.com/sukanemoero/booeluo/internal/infrastructure/fixturefs"
-	"github.com/sukanemoero/booeluo/internal/infrastructure/natsjs"
-	"github.com/sukanemoero/booeluo/internal/infrastructure/postgres"
-	"github.com/sukanemoero/booeluo/internal/modules/embedding"
-	"github.com/sukanemoero/booeluo/internal/modules/embedding/mock"
-	"github.com/sukanemoero/booeluo/internal/runtime/health"
-	"github.com/sukanemoero/booeluo/internal/runtime/heartbeat"
-	"github.com/sukanemoero/booeluo/internal/runtime/worker"
+	"github.com/sukanemoero/booeluo-backend/internal/core/config"
+	corehealth "github.com/sukanemoero/booeluo-backend/internal/core/health"
+	coreheartbeat "github.com/sukanemoero/booeluo-backend/internal/core/heartbeat"
+	"github.com/sukanemoero/booeluo-backend/internal/core/jobs"
+	"github.com/sukanemoero/booeluo-backend/internal/core/lifecycle"
+	"github.com/sukanemoero/booeluo-backend/internal/core/logging"
+	"github.com/sukanemoero/booeluo-backend/internal/core/secrets"
+	"github.com/sukanemoero/booeluo-backend/internal/infrastructure/coreclient"
+	"github.com/sukanemoero/booeluo-backend/internal/infrastructure/fixturefs"
+	"github.com/sukanemoero/booeluo-backend/internal/infrastructure/natsjs"
+	"github.com/sukanemoero/booeluo-backend/internal/infrastructure/peertls"
+	"github.com/sukanemoero/booeluo-backend/internal/infrastructure/postgres"
+	"github.com/sukanemoero/booeluo-backend/internal/modules/embedding"
+	"github.com/sukanemoero/booeluo-backend/internal/modules/embedding/mock"
+	"github.com/sukanemoero/booeluo-backend/internal/modules/execution"
+	"github.com/sukanemoero/booeluo-backend/internal/runtime/health"
+	"github.com/sukanemoero/booeluo-backend/internal/runtime/heartbeat"
+	"github.com/sukanemoero/booeluo-backend/internal/runtime/worker"
 )
 
 // startupTimeout bounds connecting and verifying dependencies.
@@ -244,8 +248,39 @@ func serve(ctx context.Context, cfg *config.Config, log *slog.Logger) (err error
 		return err
 	}
 
+	var embedInput embedding.Input = inputs
+	if cfg.Federation.Core.Enabled {
+		coreClient, err := coreclient.New(coreclient.Config{
+			BaseURL: cfg.Federation.Core.BaseURL,
+			Transport: peertls.Config{
+				Mode:       cfg.Federation.Core.Transport.TransportMode(),
+				ProxyURL:   cfg.Federation.Core.Transport.ProxyURL,
+				CAFile:     cfg.Federation.Core.Transport.CAFile,
+				CertFile:   cfg.Federation.Core.Transport.CertFile,
+				KeyFile:    cfg.Federation.Core.Transport.KeyFile,
+				ServerName: cfg.Federation.Core.Transport.ServerName,
+			},
+		})
+		if err != nil {
+			return fmt.Errorf("federation core client: %w", err)
+		}
+		embedInput = &execution.CoreOriginalInput{
+			Fallback: inputs,
+			Core:     coreClient,
+			MaxBytes: cfg.Worker.MaxInputBytes,
+			Token: func(_ context.Context) (secrets.Secret, error) {
+				tok := os.Getenv("BOOELUO_CORE_LIBRARY_TOKEN")
+				if tok == "" {
+					return secrets.Secret{}, errors.New("core library bearer token not present")
+				}
+				return secrets.New(tok), nil
+			},
+		}
+		log.Info("worker-embedding Core v1.2 original reader enabled", "core_base_url", cfg.Federation.Core.BaseURL)
+	}
+
 	steps := postgres.NewStepStore(pool)
-	h, err := embedding.New(postgres.NewAssetStore(pool), profiles, steps, inputs, embedder, log)
+	h, err := embedding.New(postgres.NewAssetStore(pool), profiles, steps, embedInput, embedder, log)
 	if err != nil {
 		return err
 	}

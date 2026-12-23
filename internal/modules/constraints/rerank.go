@@ -6,9 +6,9 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/sukanemoero/booeluo/internal/core/knowledge"
-	"github.com/sukanemoero/booeluo/internal/core/provider"
-	"github.com/sukanemoero/booeluo/internal/modules/semantic"
+	"github.com/sukanemoero/booeluo-backend/internal/core/knowledge"
+	"github.com/sukanemoero/booeluo-backend/internal/core/provider"
+	"github.com/sukanemoero/booeluo-backend/internal/modules/semantic"
 )
 
 // RerankSupplement keeps local subjects separate; it does not let a model

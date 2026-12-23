@@ -9,8 +9,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/sukanemoero/booeluo/internal/core/jobs"
-	"github.com/sukanemoero/booeluo/internal/core/provider"
+	"github.com/sukanemoero/booeluo-backend/internal/core/jobs"
+	"github.com/sukanemoero/booeluo-backend/internal/core/provider"
 )
 
 // memLedger is an in-memory Ledger: it validates requests like the real

@@ -47,8 +47,8 @@ import (
 	"unicode"
 	"unicode/utf8"
 
-	"github.com/sukanemoero/booeluo/internal/core/booru"
-	"github.com/sukanemoero/booeluo/internal/core/jobs"
+	"github.com/sukanemoero/booeluo-backend/internal/core/booru"
+	"github.com/sukanemoero/booeluo-backend/internal/core/jobs"
 )
 
 // Bounds of a snapshot (also enforced by CHECK constraints).

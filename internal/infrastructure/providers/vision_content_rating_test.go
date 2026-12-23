@@ -5,8 +5,8 @@ import (
 	"reflect"
 	"testing"
 
-	"github.com/sukanemoero/booeluo/internal/core/contentrating"
-	"github.com/sukanemoero/booeluo/internal/core/provider"
+	"github.com/sukanemoero/booeluo-backend/internal/core/contentrating"
+	"github.com/sukanemoero/booeluo-backend/internal/core/provider"
 )
 
 // Synthetic response fixtures only. No credentials, image transfer or model calls.

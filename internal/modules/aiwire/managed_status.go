@@ -5,10 +5,10 @@ import (
     "sort"
 
     "github.com/jackc/pgx/v5/pgxpool"
-    "github.com/sukanemoero/booeluo/internal/core/airegistry"
-    "github.com/sukanemoero/booeluo/internal/core/views"
-    "github.com/sukanemoero/booeluo/internal/infrastructure/budget"
-    "github.com/sukanemoero/booeluo/internal/infrastructure/postgres"
+    "github.com/sukanemoero/booeluo-backend/internal/core/airegistry"
+    "github.com/sukanemoero/booeluo-backend/internal/core/views"
+    "github.com/sukanemoero/booeluo-backend/internal/infrastructure/budget"
+    "github.com/sukanemoero/booeluo-backend/internal/infrastructure/postgres"
 )
 
 // ManagedStatus reports local readiness and the existing native ledger.

@@ -29,7 +29,7 @@ import (
 
 	"github.com/nats-io/nats.go/jetstream"
 
-	"github.com/sukanemoero/booeluo/internal/infrastructure/natsjs"
+	"github.com/sukanemoero/booeluo-backend/internal/infrastructure/natsjs"
 )
 
 func stored(j storageJob) bool { return j.State == "succeeded" && j.storageState() == "stored" }

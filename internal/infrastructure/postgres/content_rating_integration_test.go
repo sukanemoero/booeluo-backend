@@ -5,8 +5,8 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/sukanemoero/booeluo/internal/core/contentrating"
-	"github.com/sukanemoero/booeluo/internal/core/knowledge"
+	"github.com/sukanemoero/booeluo-backend/internal/core/contentrating"
+	"github.com/sukanemoero/booeluo-backend/internal/core/knowledge"
 )
 
 // Uses the repository's disposable PostgreSQL integration fixture. No model

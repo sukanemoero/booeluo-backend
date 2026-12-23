@@ -15,7 +15,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/sukanemoero/booeluo/internal/core/config"
+	"github.com/sukanemoero/booeluo-backend/internal/core/config"
 )
 
 // testPKI is a generated, test-only CA with one leaf certificate.

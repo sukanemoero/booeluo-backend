@@ -6,10 +6,10 @@ import (
 	"fmt"
 
 	"github.com/jackc/pgx/v5"
-	corecontent "github.com/sukanemoero/booeluo/internal/core/content"
-	"github.com/sukanemoero/booeluo/internal/core/jobs"
-	"github.com/sukanemoero/booeluo/internal/core/regions"
-	"github.com/sukanemoero/booeluo/internal/core/vectors"
+	corecontent "github.com/sukanemoero/booeluo-backend/internal/core/content"
+	"github.com/sukanemoero/booeluo-backend/internal/core/jobs"
+	"github.com/sukanemoero/booeluo-backend/internal/core/regions"
+	"github.com/sukanemoero/booeluo-backend/internal/core/vectors"
 )
 
 // JobRegionArtifacts includes only genuine crops committed by this job's

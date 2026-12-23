@@ -7,12 +7,12 @@ import (
 	"encoding/json"
 	"fmt"
 
-	"github.com/sukanemoero/booeluo/internal/core/content"
-	"github.com/sukanemoero/booeluo/internal/core/jobs"
-	"github.com/sukanemoero/booeluo/internal/core/provider"
-	"github.com/sukanemoero/booeluo/internal/core/vectors"
-	"github.com/sukanemoero/booeluo/internal/modules/providerstep"
-	"github.com/sukanemoero/booeluo/internal/runtime/worker"
+	"github.com/sukanemoero/booeluo-backend/internal/core/content"
+	"github.com/sukanemoero/booeluo-backend/internal/core/jobs"
+	"github.com/sukanemoero/booeluo-backend/internal/core/provider"
+	"github.com/sukanemoero/booeluo-backend/internal/core/vectors"
+	"github.com/sukanemoero/booeluo-backend/internal/modules/providerstep"
+	"github.com/sukanemoero/booeluo-backend/internal/runtime/worker"
 )
 
 // Bound both number of items and combined image payload. All results

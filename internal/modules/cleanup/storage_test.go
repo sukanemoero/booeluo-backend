@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/sukanemoero/booeluo/internal/core/jobs"
+	"github.com/sukanemoero/booeluo-backend/internal/core/jobs"
 )
 
 // stagedUploadFixture: a P0 mock input and staged_upload inputs in every

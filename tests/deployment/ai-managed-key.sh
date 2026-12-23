@@ -47,10 +47,10 @@ if mk ai-managed-key-init > "$work/error" 2>&1; then echo 'invalid existing key 
 reject
 if bash deploy/ai-managed-key-check.sh "$secrets/ai-managed" /run/secrets/ai-managed/master.key fresh-plan; then echo 'invalid existing key accepted by fresh plan' >&2; exit 1; fi
 # A symlink is not a valid built-in key source.
-rm -- "$key"
+rm -f -- "$key"
 ln -s "$work/original" "$key"
 reject
-rm -- "$key"
+rm -f -- "$key"
 cp -- "$work/original" "$key"
 chmod 444 "$key"
 mk ai-managed-key-check

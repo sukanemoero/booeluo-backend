@@ -6,7 +6,7 @@ import (
 	"io"
 	"log/slog"
 
-	"github.com/sukanemoero/booeluo/internal/core/health"
+	"github.com/sukanemoero/booeluo-backend/internal/core/health"
 )
 
 // Health check names and codes of the NATS JetStream adapter.

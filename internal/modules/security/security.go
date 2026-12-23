@@ -32,12 +32,12 @@ import (
 	"log/slog"
 	"time"
 
-	"github.com/sukanemoero/booeluo/internal/core/config"
-	"github.com/sukanemoero/booeluo/internal/core/jobs"
-	"github.com/sukanemoero/booeluo/internal/core/malware"
-	"github.com/sukanemoero/booeluo/internal/core/uploadsec"
-	"github.com/sukanemoero/booeluo/internal/infrastructure/imagebox"
-	"github.com/sukanemoero/booeluo/internal/infrastructure/imaging"
+	"github.com/sukanemoero/booeluo-backend/internal/core/config"
+	"github.com/sukanemoero/booeluo-backend/internal/core/jobs"
+	"github.com/sukanemoero/booeluo-backend/internal/core/malware"
+	"github.com/sukanemoero/booeluo-backend/internal/core/uploadsec"
+	"github.com/sukanemoero/booeluo-backend/internal/infrastructure/imagebox"
+	"github.com/sukanemoero/booeluo-backend/internal/infrastructure/imaging"
 )
 
 // Contract types (internal/core/uploadsec), re-exported for callers of

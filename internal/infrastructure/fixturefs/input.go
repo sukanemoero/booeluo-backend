@@ -9,7 +9,7 @@ import (
 	"io"
 	"os"
 
-	"github.com/sukanemoero/booeluo/internal/core/jobs"
+	"github.com/sukanemoero/booeluo-backend/internal/core/jobs"
 )
 
 // Errors returned by Inputs.Read (aliases of the domain errors, so callers

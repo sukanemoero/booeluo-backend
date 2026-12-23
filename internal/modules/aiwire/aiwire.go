@@ -32,13 +32,13 @@ import (
 	"net/url"
 	"strings"
 
-	"github.com/sukanemoero/booeluo/internal/core/jobs"
-	"github.com/sukanemoero/booeluo/internal/core/provider"
-	"github.com/sukanemoero/booeluo/internal/core/vectors"
-	"github.com/sukanemoero/booeluo/internal/infrastructure/budget"
-	"github.com/sukanemoero/booeluo/internal/infrastructure/providers"
-	"github.com/sukanemoero/booeluo/internal/modules/providerstep"
-	"github.com/sukanemoero/booeluo/internal/modules/rerank"
+	"github.com/sukanemoero/booeluo-backend/internal/core/jobs"
+	"github.com/sukanemoero/booeluo-backend/internal/core/provider"
+	"github.com/sukanemoero/booeluo-backend/internal/core/vectors"
+	"github.com/sukanemoero/booeluo-backend/internal/infrastructure/budget"
+	"github.com/sukanemoero/booeluo-backend/internal/infrastructure/providers"
+	"github.com/sukanemoero/booeluo-backend/internal/modules/providerstep"
+	"github.com/sukanemoero/booeluo-backend/internal/modules/rerank"
 )
 
 // RerankProfileID is the pinned text reranker profile.

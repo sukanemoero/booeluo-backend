@@ -6,7 +6,7 @@ import (
 	"math"
 	"sync"
 
-	"github.com/sukanemoero/booeluo/internal/core/attributes"
+	"github.com/sukanemoero/booeluo-backend/internal/core/attributes"
 )
 
 // MeasureAlgorithmVersion names the measurement method below. Any change of

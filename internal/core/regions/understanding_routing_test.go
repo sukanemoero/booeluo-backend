@@ -3,7 +3,7 @@ package regions
 import (
 	"testing"
 
-	"github.com/sukanemoero/booeluo/internal/core/provider"
+	"github.com/sukanemoero/booeluo-backend/internal/core/provider"
 )
 
 func TestUnderstandingRoutingV2(t *testing.T) {

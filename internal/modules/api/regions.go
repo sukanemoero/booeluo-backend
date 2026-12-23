@@ -11,10 +11,10 @@ import (
 	"net/http"
 	"strconv"
 
-	"github.com/sukanemoero/booeluo/internal/core/comparison"
-	"github.com/sukanemoero/booeluo/internal/core/knowledge"
-	"github.com/sukanemoero/booeluo/internal/core/regions"
-	"github.com/sukanemoero/booeluo/internal/core/transfer"
+	"github.com/sukanemoero/booeluo-backend/internal/core/comparison"
+	"github.com/sukanemoero/booeluo-backend/internal/core/knowledge"
+	"github.com/sukanemoero/booeluo-backend/internal/core/regions"
+	"github.com/sukanemoero/booeluo-backend/internal/core/transfer"
 )
 
 // RegionService is the region/comparison read facade

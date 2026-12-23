@@ -10,8 +10,8 @@ import (
 	"errors"
 	"time"
 
-	"github.com/sukanemoero/booeluo/internal/core/jobs"
-	"github.com/sukanemoero/booeluo/internal/core/malware"
+	"github.com/sukanemoero/booeluo-backend/internal/core/jobs"
+	"github.com/sukanemoero/booeluo-backend/internal/core/malware"
 )
 
 // State is a security state.

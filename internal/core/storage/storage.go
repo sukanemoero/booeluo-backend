@@ -33,8 +33,8 @@ import (
 	"errors"
 	"time"
 
-	"github.com/sukanemoero/booeluo/internal/core/booru"
-	"github.com/sukanemoero/booeluo/internal/core/jobs"
+	"github.com/sukanemoero/booeluo-backend/internal/core/booru"
+	"github.com/sukanemoero/booeluo-backend/internal/core/jobs"
 )
 
 // State is the storage state of one asset revision.

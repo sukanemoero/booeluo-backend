@@ -12,12 +12,12 @@ import (
 	"testing"
 	"time"
 
-	"github.com/sukanemoero/booeluo/internal/core/booru"
-	"github.com/sukanemoero/booeluo/internal/core/config"
-	corehealth "github.com/sukanemoero/booeluo/internal/core/health"
-	coreheartbeat "github.com/sukanemoero/booeluo/internal/core/heartbeat"
-	"github.com/sukanemoero/booeluo/internal/core/jobs"
-	"github.com/sukanemoero/booeluo/internal/infrastructure/imagebox"
+	"github.com/sukanemoero/booeluo-backend/internal/core/booru"
+	"github.com/sukanemoero/booeluo-backend/internal/core/config"
+	corehealth "github.com/sukanemoero/booeluo-backend/internal/core/health"
+	coreheartbeat "github.com/sukanemoero/booeluo-backend/internal/core/heartbeat"
+	"github.com/sukanemoero/booeluo-backend/internal/core/jobs"
+	"github.com/sukanemoero/booeluo-backend/internal/infrastructure/imagebox"
 )
 
 func TestRunFlags(t *testing.T) {

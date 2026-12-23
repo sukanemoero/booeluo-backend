@@ -14,10 +14,10 @@ import (
 	"errors"
 	"net/http"
 
-	"github.com/sukanemoero/booeluo/internal/core/jobs"
-	"github.com/sukanemoero/booeluo/internal/core/knowledge"
-	"github.com/sukanemoero/booeluo/internal/core/metadata"
-	"github.com/sukanemoero/booeluo/internal/core/transfer"
+	"github.com/sukanemoero/booeluo-backend/internal/core/jobs"
+	"github.com/sukanemoero/booeluo-backend/internal/core/knowledge"
+	"github.com/sukanemoero/booeluo-backend/internal/core/metadata"
+	"github.com/sukanemoero/booeluo-backend/internal/core/transfer"
 )
 
 // TransferService grants and revokes external transfer approvals

@@ -5,9 +5,9 @@ import (
 	"testing"
 
 	"github.com/jackc/pgx/v5"
-	"github.com/sukanemoero/booeluo/internal/infrastructure/postgres"
-	"github.com/sukanemoero/booeluo/internal/modules/writeback"
-	"github.com/sukanemoero/booeluo/internal/modules/writeback/wbtest"
+	"github.com/sukanemoero/booeluo-backend/internal/infrastructure/postgres"
+	"github.com/sukanemoero/booeluo-backend/internal/modules/writeback"
+	"github.com/sukanemoero/booeluo-backend/internal/modules/writeback/wbtest"
 )
 
 func (e *env) automatic() *writeback.Service {

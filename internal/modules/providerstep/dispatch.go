@@ -5,7 +5,7 @@ import (
 	"errors"
 	"slices"
 
-	"github.com/sukanemoero/booeluo/internal/core/transfer"
+	"github.com/sukanemoero/booeluo-backend/internal/core/transfer"
 )
 
 type transferAuthorizationKey struct{}

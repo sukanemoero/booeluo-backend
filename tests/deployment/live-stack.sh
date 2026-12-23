@@ -3,8 +3,8 @@
 # provider keys are used. Requires a supported Compose provider, jq, curl, python3 and OpenSSL.
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/../.."
-engine=${CONTAINER_ENGINE:-docker}
-case "$engine" in docker|podman) ;; *) echo 'live-stack: select docker or podman' >&2; exit 2;; esac
+engine=${CONTAINER_ENGINE:-podman}
+case "$engine" in podman) ;; *) echo 'live-stack: Rootless Podman only (CONTAINER_ENGINE=podman)' >&2; exit 2;; esac
 scenario=${DEPLOY_LIVE_AI_SCENARIO:-storage}
 case "$scenario" in storage|storage-to-managed) ai_enabled=false;; managed) ai_enabled=true;; *) echo 'live-stack: invalid AI scenario' >&2; exit 2;; esac
 pg_count=${DEPLOY_LIVE_POSTGRES_INSTANCES:-1}
@@ -81,7 +81,11 @@ mk install CHECK=1 POSTGRES_INSTANCES="$pg_count" NATS_INSTANCES=1
 cleanup() {
   rc=$?
   trap - EXIT
-  if [[ $rc != 0 ]]; then mk status || true; mk logs LOG_TAIL=60 || true; fi
+  if [[ $rc != 0 ]]; then
+    isolated CONTAINER_ENGINE="$engine" bash deploy/collect-diagnostics.sh "$project" 60 >&2 || true
+    mk status || true
+    mk logs LOG_TAIL=60 || true
+  fi
   if [[ ${DEPLOY_LIVE_KEEP:-0} == 1 ]]; then
     echo "live-stack: kept disposable project $project, private state $work" >&2
     exit "$rc"

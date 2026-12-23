@@ -93,12 +93,12 @@ import (
 	"log/slog"
 	"time"
 
-	"github.com/sukanemoero/booeluo/internal/core/booru"
-	"github.com/sukanemoero/booeluo/internal/core/jobs"
-	"github.com/sukanemoero/booeluo/internal/core/media"
-	"github.com/sukanemoero/booeluo/internal/core/storage"
-	"github.com/sukanemoero/booeluo/internal/core/uploadsec"
-	"github.com/sukanemoero/booeluo/internal/runtime/worker"
+	"github.com/sukanemoero/booeluo-backend/internal/core/booru"
+	"github.com/sukanemoero/booeluo-backend/internal/core/jobs"
+	"github.com/sukanemoero/booeluo-backend/internal/core/media"
+	"github.com/sukanemoero/booeluo-backend/internal/core/storage"
+	"github.com/sukanemoero/booeluo-backend/internal/core/uploadsec"
+	"github.com/sukanemoero/booeluo-backend/internal/runtime/worker"
 )
 
 // AssetReader reads an asset revision (implemented by

@@ -3,7 +3,7 @@ package api
 import (
 	"net/http"
 	"strconv"
-	"github.com/sukanemoero/booeluo/internal/core/airegistry"
+	"github.com/sukanemoero/booeluo-backend/internal/core/airegistry"
 )
 
 func(s *Server) inspectDraft(w http.ResponseWriter,r *http.Request,k airegistry.Kind,history bool){

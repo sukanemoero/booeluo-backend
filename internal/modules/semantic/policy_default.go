@@ -1,6 +1,6 @@
 package semantic
 
-import "github.com/sukanemoero/booeluo/internal/core/evidence"
+import "github.com/sukanemoero/booeluo-backend/internal/core/evidence"
 
 // DefaultPolicyVersion names DefaultPolicy.
 const DefaultPolicyVersion = "fusion.v2"

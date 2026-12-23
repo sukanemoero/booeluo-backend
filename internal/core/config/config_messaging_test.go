@@ -185,13 +185,23 @@ func TestAlsoRequire(t *testing.T) {
 // stays loadable for the roles Compose runs.
 func TestComposeConfig(t *testing.T) {
 	dir := t.TempDir()
-	pg, nats := dir+"/pg", dir+"/nats"
-	for _, p := range []string{pg, nats} {
-		if err := os.WriteFile(p, []byte("test-only\n"), 0o600); err != nil {
+	pg := dir + "/pg"
+	if err := os.WriteFile(pg, []byte("test-only\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	a, _ := testPEMs()
+	natsCA, natsCert, natsKey := dir+"/nats-ca.crt", dir+"/nats-client.crt", dir+"/nats-client.key"
+	for path, content := range map[string]string{natsCA: a.cert, natsCert: a.cert, natsKey: a.key} {
+		if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
 			t.Fatal(err)
 		}
 	}
-	env := fakeEnv{"BOOELUO_POSTGRES_PASSWORD_FILE": pg, "BOOELUO_NATS_PASSWORD_FILE": nats}
+	env := fakeEnv{
+		"BOOELUO_POSTGRES_PASSWORD_FILE": pg,
+		"BOOELUO_NATS_TLS_CA_FILE":       natsCA,
+		"BOOELUO_NATS_TLS_CERT_FILE":     natsCert,
+		"BOOELUO_NATS_TLS_KEY_FILE":      natsKey,
+	}
 	for _, opts := range []LoadOptions{
 		{Role: RoleOutbox},
 		{Role: RoleCoordinator},
@@ -204,16 +214,19 @@ func TestComposeConfig(t *testing.T) {
 	}
 
 	// TLS passed through the Compose role environment (deploy/compose.tls.yaml).
-	a, _ := testPEMs()
-	pgCA, natsCA := dir+"/pg-ca.pem", dir+"/nats-ca.pem"
-	for _, p := range []string{pgCA, natsCA} {
-		if err := os.WriteFile(p, []byte(a.cert), 0o600); err != nil {
-			t.Fatal(err)
-		}
+	pgCA := dir + "/pg-ca.pem"
+	if err := os.WriteFile(pgCA, []byte(a.cert), 0o600); err != nil {
+		t.Fatal(err)
 	}
-	tlsEnv := fakeEnv{"BOOELUO_POSTGRES_PASSWORD_FILE": pg, "BOOELUO_NATS_PASSWORD_FILE": nats,
-		"BOOELUO_POSTGRES_SSLMODE": "verify-full", "BOOELUO_POSTGRES_SSLROOTCERT": pgCA,
-		"BOOELUO_NATS_URL": "tls://nats.internal:4222", "BOOELUO_NATS_TLS_CA_FILE": natsCA}
+	tlsEnv := fakeEnv{
+		"BOOELUO_POSTGRES_PASSWORD_FILE": pg,
+		"BOOELUO_POSTGRES_SSLMODE":       "verify-full",
+		"BOOELUO_POSTGRES_SSLROOTCERT":   pgCA,
+		"BOOELUO_NATS_URL":               "tls://nats.internal:4222",
+		"BOOELUO_NATS_TLS_CA_FILE":       natsCA,
+		"BOOELUO_NATS_TLS_CERT_FILE":     natsCert,
+		"BOOELUO_NATS_TLS_KEY_FILE":      natsKey,
+	}
 	cfg, err := Load(LoadOptions{Role: RoleOutbox, Path: "../../../deploy/config/booeluo.compose.yaml", LookupEnv: tlsEnv.lookup})
 	if err != nil || !cfg.NATS.TLSEnabled() || cfg.Postgres.SSLMode != "verify-full" {
 		t.Fatalf("compose config with TLS env: %v", err)

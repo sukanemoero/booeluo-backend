@@ -1,7 +1,7 @@
 package vectors
 
 import (
-	"github.com/sukanemoero/booeluo/internal/core/content"
+	"github.com/sukanemoero/booeluo-backend/internal/core/content"
 	"testing"
 )
 

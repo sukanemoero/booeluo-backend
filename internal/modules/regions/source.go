@@ -7,12 +7,12 @@ import (
 	"io"
 	"time"
 
-	"github.com/sukanemoero/booeluo/internal/core/booru"
-	"github.com/sukanemoero/booeluo/internal/core/content"
-	"github.com/sukanemoero/booeluo/internal/core/jobs"
-	"github.com/sukanemoero/booeluo/internal/infrastructure/imagebox"
-	"github.com/sukanemoero/booeluo/internal/modules/providerstep"
-	"github.com/sukanemoero/booeluo/internal/runtime/worker"
+	"github.com/sukanemoero/booeluo-backend/internal/core/booru"
+	"github.com/sukanemoero/booeluo-backend/internal/core/content"
+	"github.com/sukanemoero/booeluo-backend/internal/core/jobs"
+	"github.com/sukanemoero/booeluo-backend/internal/infrastructure/imagebox"
+	"github.com/sukanemoero/booeluo-backend/internal/modules/providerstep"
+	"github.com/sukanemoero/booeluo-backend/internal/runtime/worker"
 )
 
 // PostLocator finds the Booru post of a verified stored revision

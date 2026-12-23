@@ -8,10 +8,10 @@ import (
 	"math"
 	"testing"
 
-	"github.com/sukanemoero/booeluo/internal/core/attributes"
-	"github.com/sukanemoero/booeluo/internal/core/content"
-	"github.com/sukanemoero/booeluo/internal/infrastructure/imaging"
-	it "github.com/sukanemoero/booeluo/internal/infrastructure/imaging/imagingtest"
+	"github.com/sukanemoero/booeluo-backend/internal/core/attributes"
+	"github.com/sukanemoero/booeluo-backend/internal/core/content"
+	"github.com/sukanemoero/booeluo-backend/internal/infrastructure/imaging"
+	it "github.com/sukanemoero/booeluo-backend/internal/infrastructure/imaging/imagingtest"
 )
 
 var (

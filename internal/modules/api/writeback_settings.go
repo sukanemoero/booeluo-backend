@@ -8,8 +8,8 @@ import (
 	"io"
 	"net/http"
 
-	"github.com/sukanemoero/booeluo/internal/core/knowledge"
-	"github.com/sukanemoero/booeluo/internal/modules/writeback"
+	"github.com/sukanemoero/booeluo-backend/internal/core/knowledge"
+	"github.com/sukanemoero/booeluo-backend/internal/modules/writeback"
 )
 
 type settingsWriter interface {

@@ -6,8 +6,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/sukanemoero/booeluo/internal/core/provider"
-	"github.com/sukanemoero/booeluo/internal/modules/semantic"
+	"github.com/sukanemoero/booeluo-backend/internal/core/provider"
+	"github.com/sukanemoero/booeluo-backend/internal/modules/semantic"
 )
 
 func TestSubjectDocumentsKeepAttributesLocal(t *testing.T) {

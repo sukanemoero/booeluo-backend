@@ -6,7 +6,7 @@ import (
     "strings"
 
     "github.com/jackc/pgx/v5"
-    "github.com/sukanemoero/booeluo/internal/core/airegistry"
+    "github.com/sukanemoero/booeluo-backend/internal/core/airegistry"
 )
 
 func(s *AIRegistryReleaseStore) ActiveRevision(ctx context.Context)(int64,error){

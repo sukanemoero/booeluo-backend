@@ -31,9 +31,9 @@ import (
 	"runtime/debug"
 	"time"
 
-	"github.com/sukanemoero/booeluo/internal/core/config"
-	corehealth "github.com/sukanemoero/booeluo/internal/core/health"
-	"github.com/sukanemoero/booeluo/internal/core/heartbeat"
+	"github.com/sukanemoero/booeluo-backend/internal/core/config"
+	corehealth "github.com/sukanemoero/booeluo-backend/internal/core/health"
+	"github.com/sukanemoero/booeluo-backend/internal/core/heartbeat"
 )
 
 // Store records heartbeats (postgres.HeartbeatStore).

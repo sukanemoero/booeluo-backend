@@ -5,8 +5,8 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/sukanemoero/booeluo/internal/core/airegistry"
-	"github.com/sukanemoero/booeluo/internal/core/jobs"
+	"github.com/sukanemoero/booeluo-backend/internal/core/airegistry"
+	"github.com/sukanemoero/booeluo-backend/internal/core/jobs"
 )
 
 func TestIntegrationAIRegistryRegister(t *testing.T) {

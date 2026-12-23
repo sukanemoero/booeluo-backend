@@ -10,8 +10,8 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
-	"github.com/sukanemoero/booeluo/internal/core/events"
-	"github.com/sukanemoero/booeluo/internal/core/jobs"
+	"github.com/sukanemoero/booeluo-backend/internal/core/events"
+	"github.com/sukanemoero/booeluo-backend/internal/core/jobs"
 )
 
 // StreamEventStore persists non-job event streams (stream_events, migration

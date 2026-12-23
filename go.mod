@@ -1,4 +1,4 @@
-module github.com/sukanemoero/booeluo
+module github.com/sukanemoero/booeluo-backend
 
 go 1.27.4
 

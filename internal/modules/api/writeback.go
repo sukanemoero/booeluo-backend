@@ -15,8 +15,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/sukanemoero/booeluo/internal/modules/lifecycle"
-	"github.com/sukanemoero/booeluo/internal/modules/writeback"
+	"github.com/sukanemoero/booeluo-backend/internal/modules/lifecycle"
+	"github.com/sukanemoero/booeluo-backend/internal/modules/writeback"
 )
 
 // WritebackService is the writeback domain service (writeback.Service).

@@ -9,8 +9,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/sukanemoero/booeluo/internal/modules/lifecycle"
-	"github.com/sukanemoero/booeluo/internal/modules/writeback"
+	"github.com/sukanemoero/booeluo-backend/internal/modules/lifecycle"
+	"github.com/sukanemoero/booeluo-backend/internal/modules/writeback"
 )
 
 const propID = "22222222-2222-4222-8222-222222222222"

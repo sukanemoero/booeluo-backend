@@ -4,8 +4,8 @@ import (
 	"errors"
 	"testing"
 
-	"github.com/sukanemoero/booeluo/internal/core/content"
-	"github.com/sukanemoero/booeluo/internal/core/jobs"
+	"github.com/sukanemoero/booeluo-backend/internal/core/content"
+	"github.com/sukanemoero/booeluo-backend/internal/core/jobs"
 )
 
 const art = "00000000-0000-4000-8000-0000000000a1"

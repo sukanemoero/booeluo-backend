@@ -31,9 +31,11 @@ postgres:
   password_file: /run/secrets/postgres_password
 
 nats:
-  url: nats://nats:4222
-  user: processing
-  password_file: /run/secrets/nats_password
+  url: tls://nats:4222
+  tls:
+    ca_file: /run/secrets/nats_ca_crt
+    cert_file: /run/secrets/nats_client_crt
+    key_file: /run/secrets/nats_client_key
 
 outbox:
   batch_size: 16

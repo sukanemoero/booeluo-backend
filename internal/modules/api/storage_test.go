@@ -14,9 +14,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/sukanemoero/booeluo/internal/core/jobs"
-	"github.com/sukanemoero/booeluo/internal/core/media"
-	"github.com/sukanemoero/booeluo/internal/core/storage"
+	"github.com/sukanemoero/booeluo-backend/internal/core/jobs"
+	"github.com/sukanemoero/booeluo-backend/internal/core/media"
+	"github.com/sukanemoero/booeluo-backend/internal/core/storage"
 )
 
 // fakeStorage is an in-memory StorageStore.

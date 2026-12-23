@@ -4,8 +4,8 @@ import (
 	"context"
 	"net/http"
 	"strconv"
-	"github.com/sukanemoero/booeluo/internal/core/airegistry"
-	"github.com/sukanemoero/booeluo/internal/core/views"
+	"github.com/sukanemoero/booeluo-backend/internal/core/airegistry"
+	"github.com/sukanemoero/booeluo-backend/internal/core/views"
 )
 func(s *Server)managedReadiness(w http.ResponseWriter,r *http.Request,p *principal){
 	if !s.aiConfigurationParams(w,r,true){return}

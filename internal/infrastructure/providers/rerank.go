@@ -10,7 +10,7 @@ import (
 	"sort"
 	"strconv"
 
-	"github.com/sukanemoero/booeluo/internal/core/provider"
+	"github.com/sukanemoero/booeluo-backend/internal/core/provider"
 )
 
 // RerankConfig configures the rerank adapter. Documents are text only

@@ -15,9 +15,9 @@ import (
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
-	"github.com/sukanemoero/booeluo/internal/modules/writeback"
-	"github.com/sukanemoero/booeluo/internal/modules/writeback/pgstore"
-	"github.com/sukanemoero/booeluo/internal/modules/writeback/wbtest"
+	"github.com/sukanemoero/booeluo-backend/internal/modules/writeback"
+	"github.com/sukanemoero/booeluo-backend/internal/modules/writeback/pgstore"
+	"github.com/sukanemoero/booeluo-backend/internal/modules/writeback/wbtest"
 )
 
 const inst = "wbtest"

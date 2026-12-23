@@ -4,7 +4,7 @@ import (
 	"math"
 	"testing"
 
-	"github.com/sukanemoero/booeluo/internal/core/knowledge"
+	"github.com/sukanemoero/booeluo-backend/internal/core/knowledge"
 )
 
 func TestPCA2DDeterministicAndDegenerate(t *testing.T) {

@@ -429,9 +429,9 @@ for n in postgres_migrator_password postgres_app_password; do
 	if [ "$PG" -ge 1 ]; then SECRET_MODE[$n]=generate-role; else SECRET_MODE[$n]=external; fi
 done
 [ "$PG" -eq 2 ] && { SECRET_NAMES+=(booru_postgres_password); SECRET_MODE[booru_postgres_password]=generate; }
-[ "$NATS" -eq 1 ] && { SECRET_NAMES+=(nats_password); SECRET_MODE[nats_password]=generate; }
-[ "$NATS" -eq 0 ] && { SECRET_NAMES+=(nats_password); SECRET_MODE[nats_password]=external; }
-declare -A SECRET_VOLUME=([postgres_password]="$V_PG" [booru_postgres_password]="$V_BOORU" [nats_password]="$V_NATS")
+[ "$NATS" -eq 1 ] && { SECRET_NAMES+=(nats_jetstream_key); SECRET_MODE[nats_jetstream_key]=generate; }
+[ "$NATS" -eq 0 ] && { SECRET_NAMES+=(nats_jetstream_key); SECRET_MODE[nats_jetstream_key]=external; }
+declare -A SECRET_VOLUME=([postgres_password]="$V_PG" [booru_postgres_password]="$V_BOORU" [nats_jetstream_key]="$V_NATS")
 for n in "${SECRET_NAMES[@]}"; do
 	if [ -e "$SECRETS_DIR/$n" ] && [ ! -s "$SECRETS_DIR/$n" ]; then
 		refuse "$SECRETS_DIR/$n exists but is empty; restore the password of the existing server (bootstrap never overwrites a secret)"
@@ -550,6 +550,11 @@ for n in "${SECRET_NAMES[@]}"; do
 done
 bash deploy/secret-files.sh init "$SECRETS_DIR" "${GENERATED[@]}" || die "secret preparation failed; state not recorded"
 bash deploy/secret-files.sh prepare-existing "$SECRETS_DIR" "${SECRET_NAMES[@]}" || die "secret preparation failed; state not recorded"
+if [ "$NATS" -eq 1 ]; then
+    bash deploy/nats-pki.sh init "$SECRETS_DIR" || die "NATS mTLS PKI initialization failed; state not recorded"
+else
+    bash deploy/nats-pki.sh prepare-existing "$SECRETS_DIR" || die "NATS mTLS PKI preparation failed; state not recorded"
+fi
 
 # Moebooru database/role provisioning (a separate `moebooru` database owned
 # by moebooru_owner, runtime login moebooru_app, on postgres or
@@ -565,8 +570,10 @@ if [ "${#SERVICES[@]}" -gt 0 ]; then
     # separate lifecycle upgrade path.
     RECREATE=(--no-recreate)
     [ "$RECOVER" != 1 ] || RECREATE=(--force-recreate --no-deps)
-    COMPOSE_PROFILES="$PROFILES" "${COMPOSE_CMD[@]}" up -d --wait --wait-timeout "${BOOTSTRAP_WAIT_TIMEOUT:-180}" "${RECREATE[@]}" "${SERVICES[@]}" ||
+    if ! COMPOSE_PROFILES="$PROFILES" "${COMPOSE_CMD[@]}" up -d --wait --wait-timeout "${BOOTSTRAP_WAIT_TIMEOUT:-180}" "${RECREATE[@]}" "${SERVICES[@]}"; then
+        CONTAINER_ENGINE="${ENGINE_CMD[0]}" bash deploy/collect-diagnostics.sh "$PROJECT" 60 >&2 || true
         die "starting ${SERVICES[*]} failed; state not recorded. Inspect the selected engine's service logs (and SELinux AVCs); after fixing, use make bootstrap-recover for interrupted first bootstrap. Existing volumes and secrets are kept. See docs/operations.md#interrupted-first-bootstrap"
+    fi
 else
 	echo "no local servers selected; nothing to start (external PostgreSQL and NATS)"
 fi

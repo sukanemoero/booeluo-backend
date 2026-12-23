@@ -413,7 +413,12 @@ x-attributes-postgres-env: &attributes-postgres-env
   BOOELUO_ATTRIBUTES_POSTGRES_USER:
   BOOELUO_ATTRIBUTES_POSTGRES_SCHEMA:
   BOOELUO_ATTRIBUTES_POSTGRES_SSLMODE:
+  BOOELUO_ATTRIBUTES_POSTGRES_SSLROOTCERT:
+  BOOELUO_ATTRIBUTES_POSTGRES_SSLCERT:
+  BOOELUO_ATTRIBUTES_POSTGRES_SSLKEY:
+  BOOELUO_ATTRIBUTES_POSTGRES_TLS_DIR:
   BOOELUO_ATTRIBUTES_POSTGRES_PASSWORD_FILE:
+  BOOELUO_ATTRIBUTES_POSTGRES_CNPG_SECRET_DIR:
   BOOELUO_ATTRIBUTES_POSTGRES_MAX_CONNS:
 # Booru HTTP client settings of worker-ingestion and worker-metadata (booru.*
 # except the native database blocks; docs/configuration.md#booru-client). The
@@ -497,15 +502,25 @@ services:
     # healthcheck.
     image: docker.io/library/nats:2.15.3-alpine3.22@sha256:558394a23dd3c36f2d3a64b51865fd09908010e80a542cea5e75c2af543ed62a
     restart: unless-stopped
-    # Export the password from the secret file only into the server process
-    # environment, then exec so nats-server is PID 1 and receives SIGTERM.
+    # Export the JetStream encryption key from the secret file only into the
+    # server process environment, then exec so nats-server is PID 1 and
+    # receives SIGTERM/SIGHUP directly.
     entrypoint:
       - /bin/sh
       - -ec
-      - 'NATS_PROCESSING_PASSWORD="$$(cat /run/secrets/nats_password)"; export NATS_PROCESSING_PASSWORD; exec nats-server --config /etc/nats/booeluo/nats-server.conf'
+      - 'grep -q "[^[:space:]]" /run/secrets/nats_jetstream_key && { IFS= read -r NATS_JETSTREAM_KEY < /run/secrets/nats_jetstream_key || true; } && export NATS_JETSTREAM_KEY && exec nats-server --config /etc/nats/booeluo/nats-server.conf'
     command: []
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,nodev,size=32m
     secrets:
-      - nats_password
+      - nats_jetstream_key
+      - source: nats_ca_crt
+        target: /run/secrets/nats/ca.crt
+      - source: nats_server_crt
+        target: /run/secrets/nats/server.crt
+      - source: nats_server_key
+        target: /run/secrets/nats/server.key
     volumes:
       - type: bind
         source: ./nats/nats-server.conf
@@ -644,16 +659,20 @@ services:
           create_host_path: false
           selinux: z
     secrets:
-      # The migration role's password at the container's own login path.
+      # The migration role's password at the container's own login path, plus
+      # the provisioner's dedicated NATS mTLS identity (ONLY role with JetStream Admin API).
       - source: postgres_migrator_password
         target: postgres_password
-      - nats_password
+      - nats_ca_crt
+      - source: nats_provision_crt
+        target: nats_client_crt
+      - source: nats_provision_key
+        target: nats_client_key
     environment:
       <<: *role-env
       BOOELUO_PROVIDERS_ENABLED: "false"
       BOOELUO_POSTGRES_USER: ${BOOELUO_MIGRATE_POSTGRES_USER:-booeluo_migrator}
       BOOELUO_POSTGRES_PASSWORD_FILE: /run/secrets/postgres_password
-      BOOELUO_NATS_PASSWORD_FILE: /run/secrets/nats_password
     depends_on:
       # Not required: with the bundled profiles disabled, external services
       # are used instead.
@@ -814,11 +833,14 @@ services:
       # conventional path of the container's own login (see the header).
       - source: postgres_app_password
         target: postgres_password
-      - nats_password
+      - nats_ca_crt
+      - source: nats_outbox_crt
+        target: nats_client_crt
+      - source: nats_outbox_key
+        target: nats_client_key
     environment:
       <<: [*role-env, *outbox-postgres-env]
       BOOELUO_POSTGRES_PASSWORD_FILE: /run/secrets/postgres_password
-      BOOELUO_NATS_PASSWORD_FILE: /run/secrets/nats_password
       BOOELUO_HEALTH_LISTEN_ADDRESS: ${BOOELUO_OUTBOX_HEALTH_ADDRESS:-127.0.0.1:9102}
     healthcheck: *role-healthcheck
     depends_on:
@@ -873,12 +895,15 @@ services:
       # conventional path of the container's own login (see the header).
       - source: postgres_app_password
         target: postgres_password
-      - nats_password
+      - nats_ca_crt
+      - source: nats_worker_embedding_crt
+        target: nats_client_crt
+      - source: nats_worker_embedding_key
+        target: nats_client_key
     environment:
       <<: [*role-env, *embedding-postgres-env]
       BOOELUO_PROVIDERS_ENABLED: "false"
       BOOELUO_POSTGRES_PASSWORD_FILE: /run/secrets/postgres_password
-      BOOELUO_NATS_PASSWORD_FILE: /run/secrets/nats_password
       BOOELUO_WORKER_CONCURRENCY:
       BOOELUO_WORKER_LEASE_DURATION:
       BOOELUO_WORKER_RENEW_INTERVAL:
@@ -944,14 +969,17 @@ services:
       # conventional path of the container's own login (see the header).
       - source: postgres_app_password
         target: postgres_password
-      - nats_password
+      - nats_ca_crt
+      - source: nats_worker_ingestion_crt
+        target: nats_client_crt
+      - source: nats_worker_ingestion_key
+        target: nats_client_key
       # The Moebooru service account's API key: the only Booru secret any
       # Processing role receives (never a Booru database secret).
       - moebooru_service_api_key
     environment:
       <<: [*role-env, *ingestion-postgres-env, *booru-client-env]
       BOOELUO_POSTGRES_PASSWORD_FILE: /run/secrets/postgres_password
-      BOOELUO_NATS_PASSWORD_FILE: /run/secrets/nats_password
       BOOELUO_INGESTION_WORKER_CONCURRENCY:
       BOOELUO_INGESTION_WORKER_LEASE_DURATION:
       BOOELUO_INGESTION_WORKER_RENEW_INTERVAL:
@@ -1020,14 +1048,17 @@ services:
       # conventional path of the container's own login (see the header).
       - source: postgres_app_password
         target: postgres_password
-      - nats_password
+      - nats_ca_crt
+      - source: nats_worker_metadata_crt
+        target: nats_client_crt
+      - source: nats_worker_metadata_key
+        target: nats_client_key
       # The Moebooru service account's API key, used for reads only (never
       # a Booru database secret).
       - moebooru_service_api_key
     environment:
       <<: [*role-env, *metadata-postgres-env, *booru-client-env]
       BOOELUO_POSTGRES_PASSWORD_FILE: /run/secrets/postgres_password
-      BOOELUO_NATS_PASSWORD_FILE: /run/secrets/nats_password
       BOOELUO_METADATA_WORKER_CONCURRENCY:
       BOOELUO_METADATA_WORKER_LEASE_DURATION:
       BOOELUO_METADATA_WORKER_RENEW_INTERVAL:
@@ -1124,12 +1155,15 @@ services:
     secrets:
       - source: postgres_app_password
         target: postgres_password
-      - nats_password
+      - nats_ca_crt
+      - source: nats_worker_attributes_crt
+        target: nats_client_crt
+      - source: nats_worker_attributes_key
+        target: nats_client_key
       - moebooru_service_api_key
     environment:
       <<: [*role-env, *attributes-postgres-env, *booru-client-env]
       BOOELUO_POSTGRES_PASSWORD_FILE: /run/secrets/postgres_password
-      BOOELUO_NATS_PASSWORD_FILE: /run/secrets/nats_password
       BOOELUO_ATTRIBUTES_ARTIFACT_ROOT:
       BOOELUO_HEALTH_LISTEN_ADDRESS: ${BOOELUO_ATTRIBUTES_HEALTH_ADDRESS:-127.0.0.1:9106}
     healthcheck: *role-healthcheck
@@ -1175,11 +1209,14 @@ services:
     secrets:
       - source: postgres_app_password
         target: postgres_password
-      - nats_password
+      - nats_ca_crt
+      - source: nats_worker_vision_crt
+        target: nats_client_crt
+      - source: nats_worker_vision_key
+        target: nats_client_key
     environment:
       <<: *role-env
       BOOELUO_POSTGRES_PASSWORD_FILE: /run/secrets/postgres_password
-      BOOELUO_NATS_PASSWORD_FILE: /run/secrets/nats_password
       BOOELUO_HEALTH_LISTEN_ADDRESS: ${BOOELUO_VISION_HEALTH_ADDRESS:-127.0.0.1:9107}
     healthcheck: *role-healthcheck
     depends_on:
@@ -1228,8 +1265,47 @@ secrets:
   # worker-ingestion, worker-metadata).
   postgres_app_password:
     file: ${BOOELUO_SECRETS_DIR:-./secrets}/postgres_app_password
-  nats_password:
-    file: ${BOOELUO_SECRETS_DIR:-./secrets}/nats_password
+  # JetStream AES encryption-at-rest key (mounted into nats only; never rotate
+  # without migrating/recreating JetStream state).
+  nats_jetstream_key:
+    file: ${BOOELUO_SECRETS_DIR:-./secrets}/nats_jetstream_key
+  # Local NATS mTLS CA, server certificate/key, and per-role client
+  # certificates/keys (generated add-only by deploy/nats-pki.sh; each role
+  # mounts ONLY its own client certificate and key plus CA).
+  nats_ca_crt:
+    file: ${BOOELUO_SECRETS_DIR:-./secrets}/nats/ca.crt
+  nats_server_crt:
+    file: ${BOOELUO_SECRETS_DIR:-./secrets}/nats/server.crt
+  nats_server_key:
+    file: ${BOOELUO_SECRETS_DIR:-./secrets}/nats/server.key
+  nats_provision_crt:
+    file: ${BOOELUO_SECRETS_DIR:-./secrets}/nats/provision.crt
+  nats_provision_key:
+    file: ${BOOELUO_SECRETS_DIR:-./secrets}/nats/provision.key
+  nats_outbox_crt:
+    file: ${BOOELUO_SECRETS_DIR:-./secrets}/nats/outbox.crt
+  nats_outbox_key:
+    file: ${BOOELUO_SECRETS_DIR:-./secrets}/nats/outbox.key
+  nats_worker_embedding_crt:
+    file: ${BOOELUO_SECRETS_DIR:-./secrets}/nats/worker-embedding.crt
+  nats_worker_embedding_key:
+    file: ${BOOELUO_SECRETS_DIR:-./secrets}/nats/worker-embedding.key
+  nats_worker_ingestion_crt:
+    file: ${BOOELUO_SECRETS_DIR:-./secrets}/nats/worker-ingestion.crt
+  nats_worker_ingestion_key:
+    file: ${BOOELUO_SECRETS_DIR:-./secrets}/nats/worker-ingestion.key
+  nats_worker_metadata_crt:
+    file: ${BOOELUO_SECRETS_DIR:-./secrets}/nats/worker-metadata.crt
+  nats_worker_metadata_key:
+    file: ${BOOELUO_SECRETS_DIR:-./secrets}/nats/worker-metadata.key
+  nats_worker_attributes_crt:
+    file: ${BOOELUO_SECRETS_DIR:-./secrets}/nats/worker-attributes.crt
+  nats_worker_attributes_key:
+    file: ${BOOELUO_SECRETS_DIR:-./secrets}/nats/worker-attributes.key
+  nats_worker_vision_crt:
+    file: ${BOOELUO_SECRETS_DIR:-./secrets}/nats/worker-vision.crt
+  nats_worker_vision_key:
+    file: ${BOOELUO_SECRETS_DIR:-./secrets}/nats/worker-vision.key
   api_admin_token:
     file: ${BOOELUO_SECRETS_DIR:-./secrets}/api_admin_token
   api_client_token:

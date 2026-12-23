@@ -14,7 +14,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/sukanemoero/booeluo/internal/core/jobs"
+	"github.com/sukanemoero/booeluo-backend/internal/core/jobs"
 )
 
 func newChunkedRequest(body string) *http.Request {
@@ -231,9 +231,19 @@ func TestSSEReplayResumeAndEnd(t *testing.T) {
 	c = h.openStream(srv, clientToken, "/v1/jobs/"+id+"/events?after=4", nil)
 	c.next()
 	c.expectEvents(5, 6)
+	if f := c.next(); f.event != "end" || f.id != "6" {
+		t.Fatalf("end frame = %+v", f)
+	}
+	c.expectClosed()
 	c = h.openStream(srv, clientToken, "/v1/jobs/"+id+"/events?after=1", map[string]string{"Last-Event-ID": "5"})
 	c.next()
 	c.expectEvents(6)
+	if f := c.next(); f.event != "end" || f.id != "6" {
+		t.Fatalf("end frame = %+v", f)
+	}
+	// Wait for terminal stream completion before inspecting server metrics.
+	c.expectClosed()
+	h.waitStreams(0)
 	if h.srv.metrics.sseEvents.Load() != 8 {
 		t.Errorf("events sent = %d", h.srv.metrics.sseEvents.Load())
 	}
@@ -288,6 +298,9 @@ func TestSSEKeepaliveDurationAndDisconnect(t *testing.T) {
 	c.next()
 	c.expectEvents(1)
 	tk := h.ticker()
+	// Wait for the initial event write to finish before advancing the clock.
+	// Receiving a flushed frame does not synchronize with lastWrite being updated.
+	tk.tick(t)
 	// No keepalive before the interval elapsed.
 	h.clock.Advance(10 * time.Second)
 	tk.tick(t)

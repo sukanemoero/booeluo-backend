@@ -26,7 +26,8 @@ This page describes what booeluo protects against today, how, and what it delibe
 
 ### Authentication and authorization
 
-- Every `/v1/*` route and `/metrics` requires `Authorization: Bearer <token>`. Principals are configured in `api.principals` with a name, a role (`client` or `admin`) and a token. Tokens must be 32..1024 printable ASCII characters. Only their SHA-256 digests are kept in memory, and a presented token is compared with every digest in constant time without an early exit.
+- **Integrated four-service mode (`federation.mode: integrated`, R3):** When enabled, Backend validates RFC 9068 RS256 OIDC access tokens against Security's Keycloak JWKS with exact Backend audience, forbids static `api.principals` fallback and legacy static-token browser sessions, enforces Core single-use execution-grant redemption before execution, and resolves pinned provider secrets strictly in memory from OpenBao via native certificate auth. See [four-service-integration.md](four-service-integration.md).
+- **Standalone mode (default):** Every `/v1/*` route and `/metrics` requires `Authorization: Bearer <token>`. Principals are configured in `api.principals` with a name, a role (`client` or `admin`) and a token. Tokens must be 32..1024 printable ASCII characters. Only their SHA-256 digests are kept in memory, and a presented token is compared with every digest in constant time without an early exit.
 - A missing, malformed or unknown token is `401` with `WWW-Authenticate`; a client on an admin route is `403`.
 - **Browser sessions (S7a, off by default).** These rules apply:
   - `POST /v1/session` exchanges a principal token once for a random session ID in an `HttpOnly`, `SameSite=Strict`, `Path=/` cookie. The cookie is `__Host-` prefixed and Secure unless `secure_cookie: false`, which is allowed only on a loopback listener.
@@ -241,3 +242,7 @@ The deployment retains SELinux confinement, read-only bind mounts, per-service c
 ## Dynamic AI draft credential boundary (feature branch)
 
 The opt-in admin draft API stores typed definitions only. Credential writes use an exact-revision endpoint, AES-256-GCM encryption with generation-bound associated data and a deployment master key file. Reads expose status only. The app database role remains shared: database grants alone do not isolate secrets by role. Restrict master key mounts to the authorized writer and future provider-execution roles, protect key backups independently of database backups, and do not rotate the master key without a reviewed re-encryption procedure. Revocation invalidates the current generation; send-time enforcement is pending integration. Production readiness requires the complete security and runtime acceptance suite.
+
+## Rate Limiting Scope
+
+The API listener enforces process-local request rate limiting via `api.rate_limit_rpm`. Distributed cross-worker provider RPM/TPM rate limiting remains pending for a future release.

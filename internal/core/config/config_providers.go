@@ -69,6 +69,8 @@ type LedgerConfig struct {
 
 // VisionConfig configures the worker-vision role.
 type VisionConfig struct {
+	// Postgres holds optional per-module PostgreSQL overrides for worker-vision.
+	Postgres PostgresOverride `yaml:"postgres"`
 	// Worker holds the shared worker runtime settings (fixture_root,
 	// staging_root and max_input_bytes unused).
 	Worker WorkerConfig `yaml:"worker"`

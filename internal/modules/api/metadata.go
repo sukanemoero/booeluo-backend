@@ -10,9 +10,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/sukanemoero/booeluo/internal/core/jobs"
-	"github.com/sukanemoero/booeluo/internal/core/metadata"
-	"github.com/sukanemoero/booeluo/internal/core/storage"
+	"github.com/sukanemoero/booeluo-backend/internal/core/jobs"
+	"github.com/sukanemoero/booeluo-backend/internal/core/metadata"
+	"github.com/sukanemoero/booeluo-backend/internal/core/storage"
 )
 
 // MetadataStore reads the source metadata of asset revisions (P1 B4) and

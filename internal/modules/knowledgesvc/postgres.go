@@ -3,11 +3,11 @@ package knowledgesvc
 import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
-	"github.com/sukanemoero/booeluo/internal/infrastructure/postgres"
-	"github.com/sukanemoero/booeluo/internal/modules/graph"
-	"github.com/sukanemoero/booeluo/internal/modules/rerank"
-	"github.com/sukanemoero/booeluo/internal/modules/retrieval"
-	"github.com/sukanemoero/booeluo/internal/modules/semantic"
+	"github.com/sukanemoero/booeluo-backend/internal/infrastructure/postgres"
+	"github.com/sukanemoero/booeluo-backend/internal/modules/graph"
+	"github.com/sukanemoero/booeluo-backend/internal/modules/rerank"
+	"github.com/sukanemoero/booeluo-backend/internal/modules/retrieval"
+	"github.com/sukanemoero/booeluo-backend/internal/modules/semantic"
 )
 
 // retrievalStore and graphStore combine the PostgreSQL adapters each

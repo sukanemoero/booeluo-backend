@@ -77,14 +77,15 @@ func TestProcessingCredentialSeparation(t *testing.T) {
 	doc := renderFiles(t, e, "bundled,provision,ingestion,metadata", "deploy/compose.yaml")
 	want := map[string]string{
 		"postgres":         "postgres_password",
+		"nats":             "nats_ca_crt,nats_jetstream_key,nats_server_crt,nats_server_key",
 		"db-provision":     "postgres_app_password,postgres_migrator_password,postgres_password",
-		"migrate":          "nats_password,postgres_migrator_password",
+		"migrate":          "nats_ca_crt,nats_provision_crt,nats_provision_key,postgres_migrator_password",
 		"api":              "api_admin_token,api_client_token,moebooru_service_api_key,postgres_app_password",
 		"coordinator":      "postgres_app_password",
-		"outbox":           "nats_password,postgres_app_password",
-		"worker-embedding": "nats_password,postgres_app_password",
-		"worker-ingestion": "moebooru_service_api_key,nats_password,postgres_app_password",
-		"worker-metadata":  "moebooru_service_api_key,nats_password,postgres_app_password",
+		"outbox":           "nats_ca_crt,nats_outbox_crt,nats_outbox_key,postgres_app_password",
+		"worker-embedding": "nats_ca_crt,nats_worker_embedding_crt,nats_worker_embedding_key,postgres_app_password",
+		"worker-ingestion": "moebooru_service_api_key,nats_ca_crt,nats_worker_ingestion_crt,nats_worker_ingestion_key,postgres_app_password",
+		"worker-metadata":  "moebooru_service_api_key,nats_ca_crt,nats_worker_metadata_crt,nats_worker_metadata_key,postgres_app_password",
 	}
 	for svc, w := range want {
 		if got := strings.Join(secretSources(doc, svc), ","); got != w {
@@ -202,7 +203,7 @@ func TestBootstrapProvisioningOnlyOnNewVolume(t *testing.T) {
 	if err := os.WriteFile(e2.volumes, []byte(e2.project+"_postgres-data\n"+e2.project+"_nats-data\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	writeSecrets(t, e2.secrets, "postgres_password", "nats_password")
+	writeSecrets(t, e2.secrets, "postgres_password", "nats_jetstream_key")
 	out, code = e2.make("bootstrap", nil)
 	if code != 0 || strings.Contains(e2.engineLog(), "db-provision") || !strings.Contains(out, "ADOPT_OWNER=booeluo_processing") {
 		t.Fatalf("existing volume: exit %d\n%s\n%s", code, out, e2.engineLog())

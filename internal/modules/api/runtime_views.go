@@ -10,8 +10,8 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/sukanemoero/booeluo/internal/core/events"
-	"github.com/sukanemoero/booeluo/internal/core/jobs"
+	"github.com/sukanemoero/booeluo-backend/internal/core/events"
+	"github.com/sukanemoero/booeluo-backend/internal/core/jobs"
 )
 
 // Runtime S2 additions to the job view and two routes:

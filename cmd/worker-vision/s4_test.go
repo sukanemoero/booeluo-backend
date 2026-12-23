@@ -4,7 +4,7 @@ import (
 	"testing"
 	"time"
 
-	corehealth "github.com/sukanemoero/booeluo/internal/core/health"
+	corehealth "github.com/sukanemoero/booeluo-backend/internal/core/health"
 )
 
 // TestS4HealthCheckNamesAreValid: the hosted p2-semantic-v3 runtimes

@@ -15,15 +15,15 @@ import (
 	"testing"
 	"time"
 
-	"github.com/sukanemoero/booeluo/internal/core/booru"
-	"github.com/sukanemoero/booeluo/internal/core/jobs"
-	"github.com/sukanemoero/booeluo/internal/core/storage"
-	"github.com/sukanemoero/booeluo/internal/core/uploadsec"
-	"github.com/sukanemoero/booeluo/internal/infrastructure/moebooru/clienttest"
-	"github.com/sukanemoero/booeluo/internal/infrastructure/moebooru/mock"
-	"github.com/sukanemoero/booeluo/internal/modules/ingestion"
-	"github.com/sukanemoero/booeluo/internal/modules/ingestion/storetest"
-	"github.com/sukanemoero/booeluo/internal/runtime/worker"
+	"github.com/sukanemoero/booeluo-backend/internal/core/booru"
+	"github.com/sukanemoero/booeluo-backend/internal/core/jobs"
+	"github.com/sukanemoero/booeluo-backend/internal/core/storage"
+	"github.com/sukanemoero/booeluo-backend/internal/core/uploadsec"
+	"github.com/sukanemoero/booeluo-backend/internal/infrastructure/moebooru/clienttest"
+	"github.com/sukanemoero/booeluo-backend/internal/infrastructure/moebooru/mock"
+	"github.com/sukanemoero/booeluo-backend/internal/modules/ingestion"
+	"github.com/sukanemoero/booeluo-backend/internal/modules/ingestion/storetest"
+	"github.com/sukanemoero/booeluo-backend/internal/runtime/worker"
 )
 
 const (
@@ -227,6 +227,14 @@ func (e *env) uploads() int {
 		}
 	}
 	return n
+}
+
+// handlerUploads returns the number of upload requests issued by the
+// ingestion handler through its spy client, excluding direct mock seeding.
+func (e *env) handlerUploads() int {
+	e.client.mu.Lock()
+	defer e.client.mu.Unlock()
+	return len(e.client.reqs)
 }
 
 func (e *env) op() storage.Operation {
@@ -1136,9 +1144,11 @@ func TestNormalizedDuplicateRetainsInput(t *testing.T) {
 	if _, err := e.mock.Upload(context.Background(), clienttest.Request(plain, "x.jpg")); err != nil {
 		t.Fatal(err)
 	}
+	seeded := e.uploads()
 	failure(t, e.attempt(context.Background(), 1), jobs.CategoryPermanent, ingestion.CodeUnresolved)
 	assertUnresolved(t, e, ingestion.CodeNormalizationConflict)
-	if e.rec().StagingReleased || e.uploads() != 1 {
-		t.Fatalf("input released or repeated send: %+v", e.rec())
+	if e.rec().StagingReleased || e.handlerUploads() != 1 || e.uploads()-seeded != 1 {
+		t.Fatalf("input released or repeated send: handlerUploads=%d totalUploads=%d seeded=%d rec=%+v",
+			e.handlerUploads(), e.uploads(), seeded, e.rec())
 	}
 }

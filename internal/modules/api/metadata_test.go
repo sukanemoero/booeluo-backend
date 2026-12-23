@@ -11,11 +11,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/sukanemoero/booeluo/internal/core/booru"
-	"github.com/sukanemoero/booeluo/internal/core/jobs"
-	"github.com/sukanemoero/booeluo/internal/core/media"
-	"github.com/sukanemoero/booeluo/internal/core/metadata"
-	"github.com/sukanemoero/booeluo/internal/core/storage"
+	"github.com/sukanemoero/booeluo-backend/internal/core/booru"
+	"github.com/sukanemoero/booeluo-backend/internal/core/jobs"
+	"github.com/sukanemoero/booeluo-backend/internal/core/media"
+	"github.com/sukanemoero/booeluo-backend/internal/core/metadata"
+	"github.com/sukanemoero/booeluo-backend/internal/core/storage"
 )
 
 // scopeTestRefresh is the idempotency scope the fake refresh store uses.

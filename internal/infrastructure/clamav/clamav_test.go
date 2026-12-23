@@ -15,9 +15,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/sukanemoero/booeluo/internal/core/malware"
-	"github.com/sukanemoero/booeluo/internal/infrastructure/clamav"
-	it "github.com/sukanemoero/booeluo/internal/infrastructure/imaging/imagingtest"
+	"github.com/sukanemoero/booeluo-backend/internal/core/malware"
+	"github.com/sukanemoero/booeluo-backend/internal/infrastructure/clamav"
+	it "github.com/sukanemoero/booeluo-backend/internal/infrastructure/imaging/imagingtest"
 )
 
 // fakeClamd answers zPING/zVERSION/zINSTREAM with scripted replies.

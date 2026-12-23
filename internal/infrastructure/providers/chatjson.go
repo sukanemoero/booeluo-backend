@@ -8,7 +8,7 @@ import (
 	"fmt"
 	"io"
 
-	"github.com/sukanemoero/booeluo/internal/core/provider"
+	"github.com/sukanemoero/booeluo-backend/internal/core/provider"
 )
 
 // Shared plumbing of the S4 structured image chat adapters (VLM region

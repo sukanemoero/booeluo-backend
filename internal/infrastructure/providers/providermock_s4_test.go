@@ -6,8 +6,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/sukanemoero/booeluo/internal/core/comparison"
-	"github.com/sukanemoero/booeluo/internal/infrastructure/providers/providermock"
+	"github.com/sukanemoero/booeluo-backend/internal/core/comparison"
+	"github.com/sukanemoero/booeluo-backend/internal/infrastructure/providers/providermock"
 )
 
 // TestProviderMockServesS4Schemas: the C1 provider mock answers the region

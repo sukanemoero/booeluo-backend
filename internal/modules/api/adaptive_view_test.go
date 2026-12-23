@@ -2,7 +2,7 @@ package api
 
 import (
 	"encoding/json"
-	"github.com/sukanemoero/booeluo/internal/core/knowledge"
+	"github.com/sukanemoero/booeluo-backend/internal/core/knowledge"
 	"testing"
 )
 

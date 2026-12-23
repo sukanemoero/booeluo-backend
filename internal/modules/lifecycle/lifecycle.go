@@ -34,7 +34,7 @@ import (
 	"io"
 	"time"
 
-	"github.com/sukanemoero/booeluo/internal/core/booru"
+	"github.com/sukanemoero/booeluo-backend/internal/core/booru"
 )
 
 // Status is an integrity status.

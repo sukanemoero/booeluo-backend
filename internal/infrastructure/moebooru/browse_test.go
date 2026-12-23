@@ -14,8 +14,8 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/sukanemoero/booeluo/internal/core/booru"
-	"github.com/sukanemoero/booeluo/internal/infrastructure/moebooru"
+	"github.com/sukanemoero/booeluo-backend/internal/core/booru"
+	"github.com/sukanemoero/booeluo-backend/internal/infrastructure/moebooru"
 )
 
 const browsePost = `{"id":%d,"tags":"blue_sky cloud","created_at":1700000000,"updated_at":1700000100,"change":5,

@@ -244,15 +244,30 @@ func TestMetadataComposeConfigs(t *testing.T) {
 		}
 		return p
 	}
+	a, _ := testPEMs()
 	base := fakeEnv{
 		"BOOELUO_POSTGRES_PASSWORD_FILE": write("pg", "test-only\n"),
 		"BOOELUO_NATS_PASSWORD_FILE":     write("nats", "test-only\n"),
+		"BOOELUO_NATS_TLS_CA_FILE":       write("nats-ca.crt", a.cert),
+		"BOOELUO_NATS_TLS_CERT_FILE":     write("nats-client.crt", a.cert),
+		"BOOELUO_NATS_TLS_KEY_FILE":      write("nats-client.key", a.key),
 	}
-	withKey := fakeEnv{"BOOELUO_BOORU_AUTH_API_KEY_FILE": write("key", ingestionKey+"\n")}
-	for k, v := range base {
-		withKey[k] = v
+	baseLocal := fakeEnv{
+		"BOOELUO_POSTGRES_PASSWORD_FILE": base["BOOELUO_POSTGRES_PASSWORD_FILE"],
+		"BOOELUO_NATS_PASSWORD_FILE":     base["BOOELUO_NATS_PASSWORD_FILE"],
 	}
-	for _, f := range []string{"../../../deploy/config/booeluo.compose.yaml", "../../../deploy/config/booeluo.local.example.yaml"} {
+	for _, tc := range []struct {
+		file string
+		base fakeEnv
+	}{
+		{"../../../deploy/config/booeluo.compose.yaml", base},
+		{"../../../deploy/config/booeluo.local.example.yaml", baseLocal},
+	} {
+		f := tc.file
+		withKey := fakeEnv{"BOOELUO_BOORU_AUTH_API_KEY_FILE": write("key", ingestionKey+"\n")}
+		for k, v := range tc.base {
+			withKey[k] = v
+		}
 		cfg, err := Load(LoadOptions{Role: RoleWorkerMetadata, Path: f, LookupEnv: withKey.lookup})
 		if err != nil {
 			t.Fatalf("%s worker-metadata: %v", f, err)
@@ -261,7 +276,7 @@ func TestMetadataComposeConfigs(t *testing.T) {
 			cfg.Booru.Auth.Username != "booeluo_service" || len(cfg.Warnings()) != 0 {
 			t.Fatalf("%s: metadata %+v booru %s/%s", f, cfg.Metadata, cfg.Booru.Endpoint, cfg.Booru.Auth.Username)
 		}
-		if _, err := Load(LoadOptions{Role: RoleWorkerMetadata, Path: f, LookupEnv: base.lookup}); err == nil {
+		if _, err := Load(LoadOptions{Role: RoleWorkerMetadata, Path: f, LookupEnv: tc.base.lookup}); err == nil {
 			t.Fatalf("%s: worker-metadata loaded without the service API key", f)
 		}
 	}

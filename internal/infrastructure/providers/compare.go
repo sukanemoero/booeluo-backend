@@ -5,8 +5,8 @@ import (
 	"errors"
 	"slices"
 
-	"github.com/sukanemoero/booeluo/internal/core/comparison"
-	"github.com/sukanemoero/booeluo/internal/core/provider"
+	"github.com/sukanemoero/booeluo-backend/internal/core/comparison"
+	"github.com/sukanemoero/booeluo-backend/internal/core/provider"
 )
 
 // ComparePromptID versions the comparison instruction and schema. A

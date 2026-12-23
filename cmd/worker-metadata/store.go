@@ -3,8 +3,8 @@ package main
 import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
-	coremeta "github.com/sukanemoero/booeluo/internal/core/metadata"
-	"github.com/sukanemoero/booeluo/internal/infrastructure/postgres"
+	coremeta "github.com/sukanemoero/booeluo-backend/internal/core/metadata"
+	"github.com/sukanemoero/booeluo-backend/internal/infrastructure/postgres"
 )
 
 // newMetadataStore returns the fenced metadata.Store of the role (a variable

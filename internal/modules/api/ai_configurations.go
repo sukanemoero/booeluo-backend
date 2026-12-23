@@ -8,7 +8,7 @@ import (
 	"net/http"
 	"strconv"
 
-	"github.com/sukanemoero/booeluo/internal/core/airegistry"
+	"github.com/sukanemoero/booeluo-backend/internal/core/airegistry"
 )
 
 func aiConfigurationRoutes()[]routeSpec{

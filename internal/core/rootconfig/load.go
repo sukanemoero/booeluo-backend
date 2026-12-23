@@ -12,9 +12,9 @@ import (
 
 	"go.yaml.in/yaml/v3"
 
-	roleconfig "github.com/sukanemoero/booeluo/internal/core/config"
-	"github.com/sukanemoero/booeluo/internal/core/dotenv"
-	"github.com/sukanemoero/booeluo/internal/core/secrets"
+	roleconfig "github.com/sukanemoero/booeluo-backend/internal/core/config"
+	"github.com/sukanemoero/booeluo-backend/internal/core/dotenv"
+	"github.com/sukanemoero/booeluo-backend/internal/core/secrets"
 )
 
 // EnvPrefix is the prefix of every recognized environment/dotenv override

@@ -4,9 +4,9 @@
 package knowledgesvc
 
 import (
-	"github.com/sukanemoero/booeluo/internal/modules/graph"
-	"github.com/sukanemoero/booeluo/internal/modules/retrieval"
-	"github.com/sukanemoero/booeluo/internal/modules/semantic"
+	"github.com/sukanemoero/booeluo-backend/internal/modules/graph"
+	"github.com/sukanemoero/booeluo-backend/internal/modules/retrieval"
+	"github.com/sukanemoero/booeluo-backend/internal/modules/semantic"
 )
 
 // Aliases give the embedded services distinct field names.

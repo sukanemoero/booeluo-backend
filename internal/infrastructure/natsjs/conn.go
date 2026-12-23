@@ -18,7 +18,7 @@ import (
 	"github.com/nats-io/nats.go"
 	"github.com/nats-io/nats.go/jetstream"
 
-	"github.com/sukanemoero/booeluo/internal/core/config"
+	"github.com/sukanemoero/booeluo-backend/internal/core/config"
 )
 
 // Fixed client settings.
@@ -56,7 +56,18 @@ func TLSConfig(cfg config.NATSConfig) (*tls.Config, error) {
 		return nil, fmt.Errorf("natsjs: TLS client certificate: %w", err)
 	}
 	if ok {
-		tc.Certificates = []tls.Certificate{cert}
+		if m.CertFile != "" && m.KeyFile != "" {
+			certFile, keyFile := m.CertFile, m.KeyFile
+			tc.GetClientCertificate = func(*tls.CertificateRequestInfo) (*tls.Certificate, error) {
+				loaded, lerr := tls.LoadX509KeyPair(certFile, keyFile)
+				if lerr != nil {
+					return &cert, nil
+				}
+				return &loaded, nil
+			}
+		} else {
+			tc.Certificates = []tls.Certificate{cert}
+		}
 	}
 	return tc, nil
 }
@@ -68,15 +79,15 @@ func Options(cfg config.NATSConfig, name string) ([]nats.Option, error) {
 	if name == "" {
 		return nil, errors.New("natsjs: connection name is required")
 	}
-	if cfg.Password.Empty() || cfg.User == "" {
-		return nil, errors.New("natsjs: user and password are required")
+	hasClientCert := cfg.TLSEnabled() && len(cfg.TLS.Material.Cert) > 0 && !cfg.TLS.Material.Key.Empty()
+	if !hasClientCert && (cfg.Password.Empty() || cfg.User == "") {
+		return nil, errors.New("natsjs: user and password are required when TLS client cert auth is not configured")
 	}
 	if cfg.ConnectTimeout <= 0 || cfg.ReconnectWait <= 0 || cfg.MaxReconnects < 1 {
 		return nil, errors.New("natsjs: connect timeout, reconnect wait and max reconnects must be positive")
 	}
 	opts := []nats.Option{
 		nats.Name(name),
-		nats.UserInfo(cfg.User, cfg.Password.Reveal()),
 		nats.Timeout(cfg.ConnectTimeout),
 		nats.ReconnectWait(cfg.ReconnectWait),
 		nats.ReconnectJitter(reconnectJit, reconnectJitTL),
@@ -89,6 +100,9 @@ func Options(cfg config.NATSConfig, name string) ([]nats.Option, error) {
 		nats.DrainTimeout(drainTimeout),
 		// P0 connects to exactly the configured server.
 		nats.IgnoreDiscoveredServers(),
+	}
+	if cfg.User != "" && !cfg.Password.Empty() {
+		opts = append(opts, nats.UserInfo(cfg.User, cfg.Password.Reveal()))
 	}
 	tc, err := TLSConfig(cfg)
 	if err != nil {

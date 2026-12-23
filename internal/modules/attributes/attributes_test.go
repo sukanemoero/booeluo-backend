@@ -10,17 +10,17 @@ import (
 	"sync"
 	"testing"
 
-	coreattr "github.com/sukanemoero/booeluo/internal/core/attributes"
-	"github.com/sukanemoero/booeluo/internal/core/booru"
-	"github.com/sukanemoero/booeluo/internal/core/content"
-	"github.com/sukanemoero/booeluo/internal/core/jobs"
-	"github.com/sukanemoero/booeluo/internal/infrastructure/artifactfs"
-	"github.com/sukanemoero/booeluo/internal/infrastructure/imagebox"
-	"github.com/sukanemoero/booeluo/internal/infrastructure/imaging"
-	it "github.com/sukanemoero/booeluo/internal/infrastructure/imaging/imagingtest"
-	"github.com/sukanemoero/booeluo/internal/infrastructure/moebooru/mock"
-	"github.com/sukanemoero/booeluo/internal/modules/attributes"
-	"github.com/sukanemoero/booeluo/internal/runtime/worker"
+	coreattr "github.com/sukanemoero/booeluo-backend/internal/core/attributes"
+	"github.com/sukanemoero/booeluo-backend/internal/core/booru"
+	"github.com/sukanemoero/booeluo-backend/internal/core/content"
+	"github.com/sukanemoero/booeluo-backend/internal/core/jobs"
+	"github.com/sukanemoero/booeluo-backend/internal/infrastructure/artifactfs"
+	"github.com/sukanemoero/booeluo-backend/internal/infrastructure/imagebox"
+	"github.com/sukanemoero/booeluo-backend/internal/infrastructure/imaging"
+	it "github.com/sukanemoero/booeluo-backend/internal/infrastructure/imaging/imagingtest"
+	"github.com/sukanemoero/booeluo-backend/internal/infrastructure/moebooru/mock"
+	"github.com/sukanemoero/booeluo-backend/internal/modules/attributes"
+	"github.com/sukanemoero/booeluo-backend/internal/runtime/worker"
 )
 
 func TestMain(m *testing.M) {

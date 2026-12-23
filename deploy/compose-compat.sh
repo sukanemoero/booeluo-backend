@@ -39,10 +39,10 @@ case "$provider" in
     ;;
   docker-compose)
     selected=''
-    for candidate in "${PODMAN_COMPOSE_PROVIDER:-}" "$(command -v docker-compose || true)" \
+    for candidate in "${PODMAN_COMPOSE_PROVIDER:-}" \
       "$HOME/.docker/cli-plugins/docker-compose" /usr/local/lib/docker/cli-plugins/docker-compose \
       /usr/local/libexec/docker/cli-plugins/docker-compose /usr/lib/docker/cli-plugins/docker-compose \
-      /usr/libexec/docker/cli-plugins/docker-compose; do
+      /usr/libexec/docker/cli-plugins/docker-compose "$(command -v docker-compose || true)"; do
       [[ -n $candidate ]] || continue
       path=$(command -v "$candidate" || true)
       [[ -n $path && -x $path ]] || continue

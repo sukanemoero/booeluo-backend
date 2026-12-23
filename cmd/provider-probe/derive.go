@@ -12,7 +12,7 @@ import (
 	_ "image/png" // PNG decoding
 	"net/http"
 
-	"github.com/sukanemoero/booeluo/internal/core/provider"
+	"github.com/sukanemoero/booeluo-backend/internal/core/provider"
 )
 
 // maxSourceBytes bounds a probe source image.

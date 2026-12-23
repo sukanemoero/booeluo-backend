@@ -3,7 +3,7 @@ package rootconfig
 import (
 	"fmt"
 
-	"github.com/sukanemoero/booeluo/internal/core/secrets"
+	"github.com/sukanemoero/booeluo-backend/internal/core/secrets"
 )
 
 // ResolveProviderSecret resolves the credential a provider configuration

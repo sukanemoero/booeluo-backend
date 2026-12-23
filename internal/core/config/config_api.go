@@ -11,9 +11,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/sukanemoero/booeluo/internal/core/jobs"
-	"github.com/sukanemoero/booeluo/internal/core/media"
-	"github.com/sukanemoero/booeluo/internal/core/secrets"
+	"github.com/sukanemoero/booeluo-backend/internal/core/jobs"
+	"github.com/sukanemoero/booeluo-backend/internal/core/media"
+	"github.com/sukanemoero/booeluo-backend/internal/core/secrets"
 )
 
 // DefaultAPIListenAddress binds the API to the loopback interface. A
@@ -101,6 +101,10 @@ var (
 
 // APIConfig configures the HTTP API role.
 type APIConfig struct {
+	// RateLimitRPM bounds process-local HTTP admission per principal and route
+	// class (API, media, stream). Zero disables request-rate throttling, never
+	// auth or distributed PostgreSQL quotas.
+	RateLimitRPM int                   `yaml:"rate_limit_rpm"`
 	AIManagement APIAIManagementConfig `yaml:"ai_management"`
 	// Postgres optionally overrides the top-level postgres baseline for this
 	// role; see PostgresOverride.
@@ -282,11 +286,14 @@ type APIPrincipal struct {
 // (tls.crt, tls.key; a file wins over the directory key, which wins over the
 // inline value). Set both or neither.
 type APITLSConfig struct {
-	CertFile string `yaml:"cert_file"`
-	Cert     Secret `yaml:"cert"`
-	KeyFile  string `yaml:"key_file"`
-	Key      Secret `yaml:"key"`
-	Dir      string `yaml:"dir"`
+	CertFile          string `yaml:"cert_file"`
+	Cert              Secret `yaml:"cert"`
+	KeyFile           string `yaml:"key_file"`
+	Key               Secret `yaml:"key"`
+	ClientCAFile      string `yaml:"client_ca_file"`
+	ClientCA          Secret `yaml:"client_ca"`
+	RequireClientCert bool   `yaml:"require_client_cert"`
+	Dir               string `yaml:"dir"`
 	// Material is the resolved certificate and key (filled by Load).
 	Material TLSMaterial `yaml:"-"`
 }
@@ -325,7 +332,14 @@ func principalTokenEnvName(name string) string {
 }
 
 func (a APIConfig) validate() []error {
+	return a.validateWithMode(false)
+}
+
+func (a APIConfig) validateWithMode(integrated bool) []error {
 	var errs []error
+	if a.RateLimitRPM < 0 || a.RateLimitRPM > 600000 {
+		errs = append(errs, fmt.Errorf("api.rate_limit_rpm must be between 0 and 600000"))
+	}
 	add := func(format string, args ...any) { errs = append(errs, fmt.Errorf(format, args...)) }
 	durationIn := func(key string, v, lo, hi time.Duration) {
 		if v < lo || v > hi {
@@ -341,7 +355,7 @@ func (a APIConfig) validate() []error {
 	if err := validateListenAddress(a.ListenAddress); err != nil {
 		add("api.listen_address %q: %v", a.ListenAddress, err)
 	}
-	if len(a.Principals) == 0 || len(a.Principals) > MaxAPIPrincipals {
+	if !integrated && (len(a.Principals) == 0 || len(a.Principals) > MaxAPIPrincipals) {
 		add("api.principals must list 1..%d principals", MaxAPIPrincipals)
 	}
 	names := map[string]bool{}
@@ -587,11 +601,18 @@ func resolveAPITokens(cfg *Config, r *secrets.Resolver) error {
 		return err
 	}
 	t := &cfg.API.TLS
-	m, err := resolveTLS(r, "api.tls", t.Dir, tlsItem{},
+	caItem := tlsItem{}
+	if t.ClientCAFile != "" || !t.ClientCA.Empty() || t.RequireClientCert {
+		caItem = tlsItem{name: "api.tls.client_ca", file: t.ClientCAFile, value: t.ClientCA, env: "API_TLS_CLIENT_CA", dirKey: secrets.TLSKeyCA}
+	}
+	m, err := resolveTLS(r, "api.tls", t.Dir, caItem,
 		tlsItem{name: "api.tls.cert", file: t.CertFile, value: t.Cert, env: "API_TLS_CERT", dirKey: secrets.TLSKeyCert},
 		tlsItem{name: "api.tls.key", file: t.KeyFile, value: t.Key, env: "API_TLS_KEY", dirKey: secrets.TLSKeyKey})
 	if err != nil {
 		return err
+	}
+	if t.RequireClientCert && len(m.CA) == 0 {
+		return errors.New("api.tls.require_client_cert requires api.tls.client_ca_file, api.tls.client_ca, or ca.crt in api.tls.dir")
 	}
 	if t.Enabled() && len(m.Cert) == 0 {
 		// e.g. a TLS directory with only ca.crt: the listener needs a

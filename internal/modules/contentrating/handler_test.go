@@ -4,9 +4,9 @@ import (
 	"encoding/json"
 	"testing"
 
-	"github.com/sukanemoero/booeluo/internal/core/content"
-	core "github.com/sukanemoero/booeluo/internal/core/contentrating"
-	"github.com/sukanemoero/booeluo/internal/core/evidence"
+	"github.com/sukanemoero/booeluo-backend/internal/core/content"
+	core "github.com/sukanemoero/booeluo-backend/internal/core/contentrating"
+	"github.com/sukanemoero/booeluo-backend/internal/core/evidence"
 )
 
 func TestIndependentRatingObservations(t *testing.T) {

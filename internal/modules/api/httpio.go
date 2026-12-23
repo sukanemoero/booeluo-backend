@@ -10,7 +10,7 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/sukanemoero/booeluo/internal/core/jobs"
+	"github.com/sukanemoero/booeluo-backend/internal/core/jobs"
 )
 
 // apiError is a safe client-facing error: an HTTP status, a stable code

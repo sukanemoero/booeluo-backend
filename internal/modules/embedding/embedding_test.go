@@ -8,9 +8,9 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/sukanemoero/booeluo/internal/core/jobs"
-	"github.com/sukanemoero/booeluo/internal/modules/embedding/mock"
-	"github.com/sukanemoero/booeluo/internal/runtime/worker"
+	"github.com/sukanemoero/booeluo-backend/internal/core/jobs"
+	"github.com/sukanemoero/booeluo-backend/internal/modules/embedding/mock"
+	"github.com/sukanemoero/booeluo-backend/internal/runtime/worker"
 )
 
 const data = "fixture-bytes"

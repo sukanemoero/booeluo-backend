@@ -10,8 +10,8 @@ import (
 
 	"github.com/jackc/pgx/v5/pgconn"
 
-	"github.com/sukanemoero/booeluo/internal/core/config"
-	"github.com/sukanemoero/booeluo/internal/core/jobs"
+	"github.com/sukanemoero/booeluo-backend/internal/core/config"
+	"github.com/sukanemoero/booeluo-backend/internal/core/jobs"
 )
 
 func TestFormatVector(t *testing.T) {
@@ -62,6 +62,22 @@ func TestLoadMigrations(t *testing.T) {
 		"adaptive_retrieval",
 		"provider_capacity_wait",
 		"content_rating_evidence",
+		"reprocess_requests",
+		"exact_upload_identity",
+		"upload_filename",
+		"image_relationships",
+		"ai_registry_identity",
+		"ai_registry_candidate_release",
+		"ai_registry_drafts",
+		"ai_registry_credentials",
+		"ai_registry_tests",
+		"ai_registry_execution_definitions",
+		"ai_registry_configuration_head",
+		"ai_registry_publication",
+		"ai_upload_batch_pins",
+		"ai_registry_inference_tests",
+		"ai_registry_claim_guard",
+		"core_execution_snapshots",
 	}
 	if len(ms) != len(wantNames) {
 		t.Fatalf("embedded migration count = %d, want %d", len(ms), len(wantNames))

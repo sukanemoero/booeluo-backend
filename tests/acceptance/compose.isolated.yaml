@@ -20,7 +20,7 @@
 x-role-env: &acc-role-env
   BOOELUO_POSTGRES_HOST: 127.0.0.1
   BOOELUO_POSTGRES_PORT: ${BOOELUO_ACC_PG_PORT:?}
-  BOOELUO_NATS_URL: nats://127.0.0.1:${BOOELUO_ACC_NATS_PORT:?}
+  BOOELUO_NATS_URL: tls://127.0.0.1:${BOOELUO_ACC_NATS_PORT:?}
 
 x-infra-deps: &infra-deps
   postgres:
@@ -48,7 +48,7 @@ services:
     entrypoint:
       - /bin/sh
       - -ec
-      - 'NATS_PROCESSING_PASSWORD="$$(cat /run/secrets/nats_password)"; export NATS_PROCESSING_PASSWORD; exec nats-server --config /etc/nats/booeluo/nats-server.conf -a 127.0.0.1 -p ${BOOELUO_ACC_NATS_PORT:?} -m ${BOOELUO_ACC_NATS_MON_PORT:?}'
+      - 'grep -q "[^[:space:]]" /run/secrets/nats_jetstream_key && { IFS= read -r NATS_JETSTREAM_KEY < /run/secrets/nats_jetstream_key || true; } && export NATS_JETSTREAM_KEY && exec nats-server --config /etc/nats/booeluo/nats-server.conf -a 127.0.0.1 -p ${BOOELUO_ACC_NATS_PORT:?} -m ${BOOELUO_ACC_NATS_MON_PORT:?}'
 
   db-provision:
     network_mode: host

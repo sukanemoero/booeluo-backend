@@ -244,71 +244,92 @@ def startup_order(model, targets, no_deps=False):
     return order
 
 
+class _ComposeLoader(yaml.SafeLoader):
+    """SafeLoader subclass that tolerates Compose !reset / !override tags during inspection."""
+
+
+def _compose_tag_constructor(loader, _tag_suffix, node):
+    if isinstance(node, yaml.ScalarNode):
+        return loader.construct_scalar(node)
+    if isinstance(node, yaml.SequenceNode):
+        return loader.construct_sequence(node)
+    if isinstance(node, yaml.MappingNode):
+        return loader.construct_mapping(node)
+    return None
+
+
+_ComposeLoader.add_multi_constructor("!", _compose_tag_constructor)
+
+
 # podman-compose 1.6.0's rec_merge_one rejects scalar type changes,
 # including a valid Compose null (pass-through environment variable) to
-# string override. Apply only this compatibility fix to the known repository
-# overlays, before interpolation, and let the native provider render AND run
-# the resulting input. Never change the user's source YAML.
+# scalar override (e.g. deploy/compose.ai-managed.yaml,
+# deploy/postgres/compose.legacy-superuser.yaml, deploy/compose.override*.yaml,
+# tests/acceptance/compose.isolated.yaml).
+# Bridge only null-to-scalar environment overrides in private temporary copies
+# before interpolation, and let the native provider render AND run the input.
+# Never change the user's source YAML.
 @contextmanager
 def compatible_files(files):
-    base_file = Path(__file__).resolve().parent / "compose.yaml"
-    builtin = {
-        base_file.parent / "compose.ai-managed.yaml",
-        base_file.parent / "postgres" / "compose.legacy-superuser.yaml",
-    }
-    if Path(files[0]).resolve() != base_file:
-        yield files
-        return
-    if not any(Path(file).resolve() in builtin for file in files[1:]):
+    if len(files) < 2:
         yield files
         return
 
-    with open(files[0], encoding="utf-8") as stream:
-        base = mapping(yaml.safe_load(stream))
-    services = mapping(base.get("services"))
-    changed = False
-    # For these shipped overlays an explicit scalar replacing a null has
-    # exactly the intended precedence. Keep all other keys and interpolation
-    # unchanged. Do not attempt to implement general Compose merge semantics.
-    for file in files[1:]:
-        if Path(file).resolve() not in builtin:
-            continue
+    loaded = []
+    for file in files:
         with open(file, encoding="utf-8") as stream:
-            overlay = mapping(yaml.safe_load(stream))
-        for name, value in mapping(overlay.get("services")).items():
-            if name not in services:
+            loaded.append(mapping(yaml.load(stream, Loader=_ComposeLoader)))
+
+    changed_indices = set()
+    for later_idx in range(1, len(loaded)):
+        later_services = mapping(loaded[later_idx].get("services"))
+        for name, value in later_services.items():
+            later_env = mapping(mapping(value).get("environment"))
+            if not later_env:
                 continue
-            later = mapping(mapping(value).get("environment"))
-            earlier = mapping(mapping(services[name]).get("environment"))
-            overlap = [key for key, val in later.items()
-                       if key in earlier and earlier[key] is None
-                       and isinstance(val, (str, int, float, bool))]
-            if not overlap:
-                continue
-            # YAML anchors can share the same mapping between services.
-            # Copy before editing so only the overridden service changes.
-            service = dict(services[name])
-            service["environment"] = {k: v for k, v in earlier.items() if k not in overlap}
-            services[name] = service
-            changed = True
-    if not changed:
+            for earlier_idx in range(later_idx):
+                earlier_services = mapping(loaded[earlier_idx].get("services"))
+                if name not in earlier_services:
+                    continue
+                earlier_env = mapping(mapping(earlier_services[name]).get("environment"))
+                overlap = [
+                    key for key, val in later_env.items()
+                    if key in earlier_env and earlier_env[key] is None
+                    and isinstance(val, (str, int, float, bool))
+                ]
+                if not overlap:
+                    continue
+                # YAML anchors can share the same mapping between services.
+                # Copy before editing so only the overridden service changes.
+                service = dict(earlier_services[name])
+                service["environment"] = {k: v for k, v in earlier_env.items() if k not in overlap}
+                earlier_services[name] = service
+                changed_indices.add(earlier_idx)
+
+    if not changed_indices:
         yield files
         return
 
-    # The first file's parent defines all Compose relative paths. A private
-    # sibling preserves bind/build/secret path resolution and is removed on
-    # both success and failure. It contains no interpolated model or values.
-    temp = None
+    # Each temporary copy stays in the same parent directory as its source
+    # file so relative bind/build/secret paths resolve identically, and is
+    # removed on both success and failure. It contains no interpolated values.
+    temps = {}
     try:
-        with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8",
+        out_files = list(files)
+        for idx in sorted(changed_indices):
+            src = Path(files[idx])
+            with tempfile.NamedTemporaryFile(
+                mode="w", encoding="utf-8",
                 prefix=".compose-native-", suffix=".yaml",
-                dir=Path(files[0]).parent, delete=False) as stream:
-            temp = stream.name
-            yaml.safe_dump(base, stream, sort_keys=False)
-        yield [temp] + list(files[1:])
+                dir=src.parent, delete=False,
+            ) as stream:
+                temps[idx] = stream.name
+                yaml.safe_dump(loaded[idx], stream, sort_keys=False)
+            out_files[idx] = temps[idx]
+        yield out_files
     finally:
-        if temp is not None:
-            Path(temp).unlink(missing_ok=True)
+        for temp_path in temps.values():
+            Path(temp_path).unlink(missing_ok=True)
 
 
 class Native:
@@ -488,10 +509,17 @@ class Native:
                     if completed and state.get("ExitCode") == 0:
                         return
                     raise Refusal("service exited before successful readiness: " + name)
+                if status == "restarting":
+                    restarts = items[0].get("RestartCount", 0)
+                    if isinstance(restarts, int) and restarts >= 5:
+                        raise Refusal("service is in a restart loop: " + name)
                 if status == "running" and not completed:
                     health = state.get("Health") or state.get("Healthcheck") or {}
-                    if not healthy or health.get("Status", "").lower() == "healthy":
+                    health_status = health.get("Status", "").lower()
+                    if not healthy or health_status == "healthy":
                         return
+                    if health_status == "unhealthy":
+                        raise Refusal("service became unhealthy: " + name)
             require(time.monotonic() < deadline, "readiness timeout: " + name)
             time.sleep(1)
 
@@ -526,15 +554,17 @@ class Native:
         self.native_only(self.inspect())
         # Native --wait waits for unrelated and one-shot containers as
         # running, and its dependency waits can be unbounded. Start each
-        # selected service once with --no-deps, then prove its actual state.
+        # selected service once with --no-deps, then prove its actual state
+        # within a single shared readiness deadline across the operation.
+        overall_deadline = time.monotonic() + timeout
         for name in order:
             for dep, condition in dependencies(model, name) if not no_deps else ():
-                self.wait(dep, time.monotonic() + timeout, condition)
+                self.wait(dep, overall_deadline, condition)
             # Bound the native start command separately from image builds.
             # The provider propagates start/build errors; the subsequent
             # engine inspection also catches a missing or exited service.
             self.call(["up", "-d", "--no-deps"] + flags + [name])
-            self.wait(name, time.monotonic() + timeout)
+            self.wait(name, overall_deadline)
 
     def control(self):
         action = self.command
