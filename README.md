@@ -4,7 +4,7 @@ A self-hosted image library with automated processing and AI-assisted discovery.
 
 Keep your illustrations in a private collection, organize them with tags, and explore relationships between images. booeluo combines the familiar image-board experience of [Moebooru](https://github.com/moebooru/moebooru) with a Go processing backend and a React web interface.
 
-> **Status: Alpha (`integration/four-service-mesh` — renamed `sukanemoero/booeluo-backend`).** Adds verified Security OIDC/delegation/OpenBao clients, Core execution-snapshot persistence (`0048`), Rootless Podman Quadlet lifecycle handoff, and capability/readiness contracts alongside the v6 semantic pipeline. See [Four-Service Integration & Deployment Handoff](docs/four-service-integration.md) and [Acceptance](docs/acceptance.md) for verified fixture tests versus pending live peer/mesh gates. Not a production-ready release. The standalone frontend is maintained in [booeluo-frontend](https://github.com/sukanemoero/booeluo-frontend/tree/main).
+> **Status: Alpha (`dev` — renamed `sukanemoero/booeluo-backend`).** Adds verified Security OIDC/delegation/OpenBao clients, Core execution-snapshot persistence (`0048`), Rootless Podman Quadlet lifecycle handoff, and capability/readiness contracts alongside the v6 semantic pipeline. See [Four-Service Integration & Deployment Handoff](docs/four-service-integration.md) and [Acceptance](docs/acceptance.md) for verified fixture tests versus pending live peer/mesh gates. Not a production-ready release. The standalone frontend is maintained in [booeluo-frontend](https://github.com/sukanemoero/booeluo-frontend/tree/main).
 
 ## Features
 
@@ -59,7 +59,7 @@ The Makefile separates `CONTAINER_ENGINE` (docker or podman) from `COMPOSE_PROVI
 
 ## Branches
 
-- `main`: Reviewed alpha release baseline (`v0.1.0-alpha.1`); use for release-baseline evaluation with its own documentation.
+- `main`: Default branch for integrated alpha previews; a merge does not imply live acceptance or a new release tag.
 - `dev`: Active development and integration. Use this branch for the latest implementation and AI-enabled v6 installation described above.
 
 ## License

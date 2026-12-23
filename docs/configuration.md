@@ -44,7 +44,7 @@ The normal limit is 16 MiB and 16,777,216 pixels. The API upload limit, security
 
 ### Example: enable or disable AI
 
-The library works without AI. A fresh copy of the dev `.env.example` enables `BOOELUO_AI_ENABLED=true`; the Makefile fallback without an explicit setting is still false. In Managed Mode, the enable switch starts the AI runtime but does not configure a provider release. An empty Registry needs no provider YAML or API key. For a first import, prepare a reviewed v2 provider source and key files, explicitly configure approved destinations in the selected application YAML, and run the standard `make install` or `make ai-up` pair. Legacy Mode continues to read the provider file and key files directly. The configuration procedure is in [installation.md](installation.md#ai-providers); for an existing library follow [AI services](operations.md#ai-services). Environment values override the relevant `.env` settings. Export an absolute `BOOELUO_SECRETS_DIR` in the shell, not just in `.env`; the default AI key directory follows it. Every AI setting is described under [AI providers](#ai-providers).
+The library works without AI. A fresh copy of the `.env.example` enables `BOOELUO_AI_ENABLED=true`; the Makefile fallback without an explicit setting is still false. In Managed Mode, the enable switch starts the AI runtime but does not configure a provider release. An empty Registry needs no provider YAML or API key. For a first import, prepare a reviewed v2 provider source and key files, explicitly configure approved destinations in the selected application YAML, and run the standard `make install` or `make ai-up` pair. Legacy Mode continues to read the provider file and key files directly. The configuration procedure is in [installation.md](installation.md#ai-providers); for an existing library follow [AI services](operations.md#ai-services). Environment values override the relevant `.env` settings. Export an absolute `BOOELUO_SECRETS_DIR` in the shell, not just in `.env`; the default AI key directory follows it. Every AI setting is described under [AI providers](#ai-providers).
 
 Enabling AI does not by itself spend money or send an image anywhere: paid calls reserve an estimate against the configured budget before dispatch, and an image is sent to a provider only when external transfer was approved for it. New eligible semantic work inherits automatic additive writeback. Guard v2 is mandatory in every environment, independently of external AI transfer approval. See [Automatic tag writeback](writeback.md).
 
@@ -593,7 +593,7 @@ When AI is enabled, a provider file that cannot be used stops `migrate`, and the
 
 ## AI providers
 
-AI (provider-backed vision, embeddings, text rerank, region detection and image comparison) is optional. The dev `.env.example` enables it when copied; without a setting the Makefile falls back to false. This section is the reference for everything that configures it. The step-by-step procedure is in [installation.md](installation.md#ai-providers); operating it is in [operations.md](operations.md#ai-services).
+AI (provider-backed vision, embeddings, text rerank, region detection and image comparison) is optional. The `.env.example` enables it when copied; without a setting the Makefile falls back to false. This section is the reference for everything that configures it. The step-by-step procedure is in [installation.md](installation.md#ai-providers); operating it is in [operations.md](operations.md#ai-services).
 
 Three layers are involved, and each has one job:
 
@@ -609,7 +609,7 @@ Verification status: this configuration path was verified with mock providers an
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `BOOELUO_AI_ENABLED` | `false` if unset; `true` in dev `.env.example` | `true` adds [deploy/compose.ai.yaml](../deploy/compose.ai.yaml) for AI-enabled Processing commands and profile `semantic` for AI startup. Core recovery, bootstrap, database checks/provisioning and Booru/storage commands omit the AI overlay. Any value other than `true` or `false` stops `make` with `BOOELUO_AI_ENABLED must be true or false`. |
+| `BOOELUO_AI_ENABLED` | `false` if unset; `true` in `.env.example` | `true` adds [deploy/compose.ai.yaml](../deploy/compose.ai.yaml) for AI-enabled Processing commands and profile `semantic` for AI startup. Core recovery, bootstrap, database checks/provisioning and Booru/storage commands omit the AI overlay. Any value other than `true` or `false` stops `make` with `BOOELUO_AI_ENABLED must be true or false`. |
 | `BOOELUO_AI_CONFIG_FILE` | `./config/providers.yaml` | host path of the provider file; a relative path is relative to `deploy/` |
 | `BOOELUO_AI_SECRETS_DIR` | `<secrets directory>/ai`, normally `deploy/secrets/ai` | host directory of the provider key files |
 
@@ -1312,7 +1312,7 @@ the API's Booru service key. See [deployment and verification](writeback.md).
 
 `CONTAINER_ENGINE` selects the host CLI for all Make-managed deployment operations. The precedence is Make command-line assignment (e.g. `make up CONTAINER_ENGINE=docker`), invoking shell, literal `CONTAINER_ENGINE=docker` or `CONTAINER_ENGINE=podman` in `.env`, then the historical Podman default. The Makefile exports the resolved CLI to child processes and recursive Make calls; `make -s container-engine` prints it without contacting a daemon. A missing/empty dotenv value uses the default; a nonempty unsupported dotenv value or an explicitly empty shell/command-line override fails. Existing explicit executable-path overrides remain supported. This does not choose an API socket or override Docker Context, `DOCKER_HOST`, or Podman connection settings, and does not detect or migrate engines. A raw `docker`/`podman` call does not read this Make setting; select the same CLI explicitly. Never switch an installed library between engines merely by changing this setting. Make exports the same absolute `BOOELUO_SECRETS_DIR` to Compose that secret generation uses. Do not set this path only in `.env`. `BOOELUO_SELINUX_SUDO=1` explicitly permits sudo for targeted relabeling of managed secrets and built-in shared read-only bind sources only; default is 0. Bind paths must be dedicated to the installation; missing bind paths now fail rather than creating directories. Local override files remain the operator's responsibility. See [SELinux](operations.md#selinux).
 
-## Dynamic AI management (feature branch)
+## Dynamic AI management
 
 Managed Mode uses the shared application policy `providers.managed` for
 approved destinations, upstreams, credential authority and native budgets.
