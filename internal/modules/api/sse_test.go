@@ -231,10 +231,16 @@ func TestSSEReplayResumeAndEnd(t *testing.T) {
 	c = h.openStream(srv, clientToken, "/v1/jobs/"+id+"/events?after=4", nil)
 	c.next()
 	c.expectEvents(5, 6)
+	if f := c.next(); f.event != "end" || f.id != "6" {
+		t.Fatalf("end frame = %+v", f)
+	}
 	c.expectClosed()
 	c = h.openStream(srv, clientToken, "/v1/jobs/"+id+"/events?after=1", map[string]string{"Last-Event-ID": "5"})
 	c.next()
 	c.expectEvents(6)
+	if f := c.next(); f.event != "end" || f.id != "6" {
+		t.Fatalf("end frame = %+v", f)
+	}
 	// Wait for terminal stream completion before inspecting server metrics.
 	c.expectClosed()
 	h.waitStreams(0)
