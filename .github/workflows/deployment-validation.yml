@@ -12,9 +12,9 @@ on:
     # Weekly scheduled run including legacy full-stack Compose compatibility.
     - cron: '0 4 * * 1'
   push:
-    branches: [dev, 'integration/*']
+    branches: [dev, main, 'integration/*']
   pull_request:
-    branches: [dev, 'integration/*']
+    branches: [dev, main, 'integration/*']
 
 permissions:
   contents: read
@@ -149,6 +149,7 @@ jobs:
         run: CONTAINER_ENGINE=podman bash deploy/collect-diagnostics.sh "" 60
 
   legacy-compose-compat:
+    if: github.event_name == 'workflow_dispatch' || github.event_name == 'schedule'
     name: Legacy Compose Compatibility (podman / ${{ matrix.provider }})
     needs: fast-gate
     runs-on: ubuntu-24.04
