@@ -288,6 +288,9 @@ func TestSSEKeepaliveDurationAndDisconnect(t *testing.T) {
 	c.next()
 	c.expectEvents(1)
 	tk := h.ticker()
+	// Wait for the initial event write to finish before advancing the clock.
+	// Receiving a flushed frame does not synchronize with lastWrite being updated.
+	tk.tick(t)
 	// No keepalive before the interval elapsed.
 	h.clock.Advance(10 * time.Second)
 	tk.tick(t)
