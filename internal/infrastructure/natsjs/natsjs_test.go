@@ -20,9 +20,9 @@ import (
 	"github.com/nats-io/nats.go"
 	"github.com/nats-io/nats.go/jetstream"
 
-	"github.com/sukanemoero/booeluo/internal/core/config"
-	"github.com/sukanemoero/booeluo/internal/core/messaging"
-	"github.com/sukanemoero/booeluo/internal/modules/outbox"
+	"github.com/sukanemoero/booeluo-backend/internal/core/config"
+	"github.com/sukanemoero/booeluo-backend/internal/core/messaging"
+	"github.com/sukanemoero/booeluo-backend/internal/modules/outbox"
 )
 
 func writeCertFiles(t *testing.T) (caFile, certFile, keyFile string) {

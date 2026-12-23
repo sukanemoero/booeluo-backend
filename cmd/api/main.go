@@ -51,21 +51,21 @@ import (
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
-	"github.com/sukanemoero/booeluo/internal/core/config"
-	corehealth "github.com/sukanemoero/booeluo/internal/core/health"
-	coreheartbeat "github.com/sukanemoero/booeluo/internal/core/heartbeat"
-	"github.com/sukanemoero/booeluo/internal/core/jobs"
-	"github.com/sukanemoero/booeluo/internal/core/lifecycle"
-	"github.com/sukanemoero/booeluo/internal/core/logging"
-	"github.com/sukanemoero/booeluo/internal/infrastructure/moebooru"
-	"github.com/sukanemoero/booeluo/internal/infrastructure/postgres"
-	"github.com/sukanemoero/booeluo/internal/infrastructure/staging"
-	"github.com/sukanemoero/booeluo/internal/modules/api"
-    "github.com/sukanemoero/booeluo/internal/modules/aiwire"
-	"github.com/sukanemoero/booeluo/internal/modules/cleanup"
-	"github.com/sukanemoero/booeluo/internal/modules/s5wire"
-	"github.com/sukanemoero/booeluo/internal/runtime/health"
-	"github.com/sukanemoero/booeluo/internal/runtime/heartbeat"
+	"github.com/sukanemoero/booeluo-backend/internal/core/config"
+	corehealth "github.com/sukanemoero/booeluo-backend/internal/core/health"
+	coreheartbeat "github.com/sukanemoero/booeluo-backend/internal/core/heartbeat"
+	"github.com/sukanemoero/booeluo-backend/internal/core/jobs"
+	"github.com/sukanemoero/booeluo-backend/internal/core/lifecycle"
+	"github.com/sukanemoero/booeluo-backend/internal/core/logging"
+	"github.com/sukanemoero/booeluo-backend/internal/infrastructure/moebooru"
+	"github.com/sukanemoero/booeluo-backend/internal/infrastructure/postgres"
+	"github.com/sukanemoero/booeluo-backend/internal/infrastructure/staging"
+	"github.com/sukanemoero/booeluo-backend/internal/modules/api"
+    "github.com/sukanemoero/booeluo-backend/internal/modules/aiwire"
+	"github.com/sukanemoero/booeluo-backend/internal/modules/cleanup"
+	"github.com/sukanemoero/booeluo-backend/internal/modules/s5wire"
+	"github.com/sukanemoero/booeluo-backend/internal/runtime/health"
+	"github.com/sukanemoero/booeluo-backend/internal/runtime/heartbeat"
 )
 
 // startupReadinessTimeout bounds the informational readiness check logged
@@ -206,6 +206,7 @@ func options(a config.APIConfig, log *slog.Logger) api.Options {
 	}
 	formats, _ := a.Uploads.Formats() // validated by config.Load
 	return api.Options{
+		RateLimitRPM: a.RateLimitRPM,
 		Uploads: api.UploadOptions{Enabled: a.Uploads.Enabled, MaxBytes: a.Uploads.MaxBytes, MaxPixels: a.Uploads.MaxPixels,
 			AllowedFormats: formats, DefaultPlan: a.Uploads.Plan(),
 			MaxBytesPerPrincipal: a.Uploads.PrincipalMaxBytes(), MaxFilesPerPrincipal: a.Uploads.PrincipalMaxFiles()},
@@ -246,8 +247,10 @@ func serve(ctx context.Context, cfg *config.Config, log *slog.Logger) (err error
 		return fmt.Errorf("configuration is for role %q, not %q", cfg.Role, config.RoleAPI)
 	}
 	opts := options(cfg.API, log)
-	if err := opts.Validate(); err != nil {
-		return err
+	if !cfg.Federation.IsIntegrated() {
+		if err := opts.Validate(); err != nil {
+			return err
+		}
 	}
 	running := false
 	defer func() {
@@ -270,6 +273,20 @@ func serve(ctx context.Context, cfg *config.Config, log *slog.Logger) (err error
 			return errors.New("api TLS is enabled but no certificate is configured")
 		}
 		tlsConfig = &tls.Config{MinVersion: tls.VersionTLS12, Certificates: []tls.Certificate{cert}}
+		if len(cfg.API.TLS.Material.CA) > 0 {
+			pool, err := cfg.API.TLS.Material.CertPool()
+			if err != nil {
+				return fmt.Errorf("load api TLS client CA: %w", err)
+			}
+			tlsConfig.ClientCAs = pool
+			if cfg.API.TLS.RequireClientCert {
+				tlsConfig.ClientAuth = tls.RequireAndVerifyClientCert
+			} else {
+				tlsConfig.ClientAuth = tls.VerifyClientCertIfGiven
+			}
+		} else if cfg.API.TLS.RequireClientCert {
+			return errors.New("api TLS require_client_cert is enabled without a client CA bundle")
+		}
 	}
 
 	pc, err := postgres.PoolConfig(cfg.Postgres, "booeluo-api")
@@ -370,6 +387,12 @@ func serve(ctx context.Context, cfg *config.Config, log *slog.Logger) (err error
 		return err
 	}
 	defer closeWeb()
+	if err := wireFederation(cfg, pool, &stores, &opts, log); err != nil {
+		return err
+	}
+	if err := opts.Validate(); err != nil {
+		return err
+	}
 	tasks := []lifecycle.Task{}
 	if aiTests != nil { tasks = append(tasks, lifecycle.Task{Name: "ai-management-tests", Run: aiTests.Run}) }
 	if up := cfg.API.Uploads; up.Enabled {

@@ -6,7 +6,7 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/sukanemoero/booeluo/internal/core/jobs"
+	"github.com/sukanemoero/booeluo-backend/internal/core/jobs"
 )
 
 func embed(t *testing.T, p jobs.Profile, data string) []float32 {

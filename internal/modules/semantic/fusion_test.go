@@ -6,9 +6,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/sukanemoero/booeluo/internal/core/content"
-	"github.com/sukanemoero/booeluo/internal/core/evidence"
-	"github.com/sukanemoero/booeluo/internal/core/knowledge"
+	"github.com/sukanemoero/booeluo-backend/internal/core/content"
+	"github.com/sukanemoero/booeluo-backend/internal/core/evidence"
+	"github.com/sukanemoero/booeluo-backend/internal/core/knowledge"
 )
 
 var (

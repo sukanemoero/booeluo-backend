@@ -3,7 +3,7 @@ package natsjs
 import (
 	"github.com/nats-io/nats.go/jetstream"
 
-	"github.com/sukanemoero/booeluo/internal/core/jobs"
+	"github.com/sukanemoero/booeluo-backend/internal/core/jobs"
 )
 
 // Durable pull consumers of the p2-semantic-v1 role subjects (S2 runtime).

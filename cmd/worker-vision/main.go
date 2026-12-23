@@ -30,24 +30,28 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/sukanemoero/booeluo/internal/core/config"
-	"github.com/sukanemoero/booeluo/internal/core/content"
-	corehealth "github.com/sukanemoero/booeluo/internal/core/health"
-	coreheartbeat "github.com/sukanemoero/booeluo/internal/core/heartbeat"
-	"github.com/sukanemoero/booeluo/internal/core/jobs"
-	"github.com/sukanemoero/booeluo/internal/core/lifecycle"
-	"github.com/sukanemoero/booeluo/internal/core/logging"
-	"github.com/sukanemoero/booeluo/internal/infrastructure/artifactfs"
-	"github.com/sukanemoero/booeluo/internal/infrastructure/budget"
-	"github.com/sukanemoero/booeluo/internal/infrastructure/derivatives"
-	"github.com/sukanemoero/booeluo/internal/infrastructure/natsjs"
-	"github.com/sukanemoero/booeluo/internal/infrastructure/postgres"
-	"github.com/sukanemoero/booeluo/internal/infrastructure/providers"
-	"github.com/sukanemoero/booeluo/internal/modules/aiwire"
-	"github.com/sukanemoero/booeluo/internal/modules/vision"
-	"github.com/sukanemoero/booeluo/internal/runtime/health"
-	"github.com/sukanemoero/booeluo/internal/runtime/heartbeat"
-	"github.com/sukanemoero/booeluo/internal/runtime/worker"
+	"github.com/sukanemoero/booeluo-backend/internal/core/config"
+	"github.com/sukanemoero/booeluo-backend/internal/core/content"
+	corehealth "github.com/sukanemoero/booeluo-backend/internal/core/health"
+	coreheartbeat "github.com/sukanemoero/booeluo-backend/internal/core/heartbeat"
+	"github.com/sukanemoero/booeluo-backend/internal/core/jobs"
+	"github.com/sukanemoero/booeluo-backend/internal/core/lifecycle"
+	"github.com/sukanemoero/booeluo-backend/internal/core/logging"
+	"github.com/sukanemoero/booeluo-backend/internal/infrastructure/artifactfs"
+	"github.com/sukanemoero/booeluo-backend/internal/infrastructure/budget"
+	"github.com/sukanemoero/booeluo-backend/internal/infrastructure/coreclient"
+	"github.com/sukanemoero/booeluo-backend/internal/infrastructure/derivatives"
+	"github.com/sukanemoero/booeluo-backend/internal/infrastructure/natsjs"
+	"github.com/sukanemoero/booeluo-backend/internal/infrastructure/peertls"
+	"github.com/sukanemoero/booeluo-backend/internal/infrastructure/postgres"
+	"github.com/sukanemoero/booeluo-backend/internal/infrastructure/providers"
+	"github.com/sukanemoero/booeluo-backend/internal/infrastructure/securityclient"
+	"github.com/sukanemoero/booeluo-backend/internal/modules/aiwire"
+	"github.com/sukanemoero/booeluo-backend/internal/modules/execution"
+	"github.com/sukanemoero/booeluo-backend/internal/modules/vision"
+	"github.com/sukanemoero/booeluo-backend/internal/runtime/health"
+	"github.com/sukanemoero/booeluo-backend/internal/runtime/heartbeat"
+	"github.com/sukanemoero/booeluo-backend/internal/runtime/worker"
 )
 
 const (
@@ -229,6 +233,51 @@ func serve(ctx context.Context, cfg *config.Config, log *slog.Logger) (err error
 	}
 	if err := m.Verify(startCtx); err != nil {
 		return fmt.Errorf("database schema not ready (run migrate): %w", err)
+	}
+	if cfg.Federation.OpenBao.Enabled {
+		bao, err := securityclient.NewOpenBaoClient(securityclient.OpenBaoConfig{
+			Address:     cfg.Federation.OpenBao.Address,
+			CertMount:   cfg.Federation.OpenBao.CertMount,
+			CertRole:    cfg.Federation.OpenBao.CertRole,
+			KVMount:     cfg.Federation.OpenBao.KVMount,
+			KVPrefix:    cfg.Federation.OpenBao.KVPrefix,
+			SecretKey:   cfg.Federation.OpenBao.SecretKey,
+			AllowedRefs: cfg.Federation.OpenBao.AllowedRefs,
+			// Integrated mode resolves credential_version dynamically from persisted
+			// 0048/0049 execution snapshots (no static pinned_versions).
+			Transport: peertls.Config{
+				Mode:              cfg.Federation.OpenBao.Transport.TransportMode(),
+				ProxyURL:          cfg.Federation.OpenBao.Transport.ProxyURL,
+				CAFile:            cfg.Federation.OpenBao.Transport.CAFile,
+				CertFile:          cfg.Federation.OpenBao.Transport.CertFile,
+				KeyFile:           cfg.Federation.OpenBao.Transport.KeyFile,
+				ServerName:        cfg.Federation.OpenBao.Transport.ServerName,
+				RequiredSPIFFESAN: cfg.Federation.Delegation.RequiredSPIFFESAN,
+			},
+		})
+		if err != nil {
+			return fmt.Errorf("federation openbao: %w", err)
+		}
+		if _, err := execution.NewSnapshotCredentialResolver(postgres.NewCoreSnapshotStore(pool), bao); err != nil {
+			return fmt.Errorf("federation snapshot credential resolver: %w", err)
+		}
+		log.Info("worker-vision snapshot credential resolver wired", "openbao_address", cfg.Federation.OpenBao.Address)
+	}
+	if cfg.Federation.Core.Enabled {
+		if _, err := coreclient.New(coreclient.Config{
+			BaseURL: cfg.Federation.Core.BaseURL,
+			Transport: peertls.Config{
+				Mode:       cfg.Federation.Core.Transport.TransportMode(),
+				ProxyURL:   cfg.Federation.Core.Transport.ProxyURL,
+				CAFile:     cfg.Federation.Core.Transport.CAFile,
+				CertFile:   cfg.Federation.Core.Transport.CertFile,
+				KeyFile:    cfg.Federation.Core.Transport.KeyFile,
+				ServerName: cfg.Federation.Core.Transport.ServerName,
+			},
+		}); err != nil {
+			return fmt.Errorf("federation core client: %w", err)
+		}
+		log.Info("worker-vision Core v1.2 client wired", "core_base_url", cfg.Federation.Core.BaseURL)
 	}
 	managed, err := aiwire.OpenManaged(cfg.Providers,pool,log)
 	if err!=nil{return err}

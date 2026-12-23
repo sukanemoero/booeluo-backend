@@ -57,8 +57,8 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/sukanemoero/booeluo/internal/core/jobs"
-	"github.com/sukanemoero/booeluo/internal/core/messaging"
+	"github.com/sukanemoero/booeluo-backend/internal/core/jobs"
+	"github.com/sukanemoero/booeluo-backend/internal/core/messaging"
 )
 
 // StepStore is the durable step state the runtime needs (implemented by

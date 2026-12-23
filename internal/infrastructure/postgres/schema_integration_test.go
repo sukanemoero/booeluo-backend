@@ -12,8 +12,8 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
-	"github.com/sukanemoero/booeluo/internal/core/health"
-	"github.com/sukanemoero/booeluo/internal/core/jobs"
+	"github.com/sukanemoero/booeluo-backend/internal/core/health"
+	"github.com/sukanemoero/booeluo-backend/internal/core/jobs"
 )
 
 // Configurable schema (postgres.schema): pools bound with SearchPath like

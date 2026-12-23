@@ -45,8 +45,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/sukanemoero/booeluo/internal/core/booru"
-	"github.com/sukanemoero/booeluo/internal/core/config"
+	"github.com/sukanemoero/booeluo-backend/internal/core/booru"
+	"github.com/sukanemoero/booeluo-backend/internal/core/config"
 )
 
 // userAgent identifies the adapter to the Booru.

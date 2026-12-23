@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/sukanemoero/booeluo/internal/core/messaging"
+	"github.com/sukanemoero/booeluo-backend/internal/core/messaging"
 )
 
 const backendsYAML = validYAML + `nats_backends:

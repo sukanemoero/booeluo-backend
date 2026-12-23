@@ -4,9 +4,9 @@ import (
 	"context"
 
 	"github.com/jackc/pgx/v5"
-	"github.com/sukanemoero/booeluo/internal/core/jobs"
-	"github.com/sukanemoero/booeluo/internal/core/knowledge"
-	"github.com/sukanemoero/booeluo/internal/core/views"
+	"github.com/sukanemoero/booeluo-backend/internal/core/jobs"
+	"github.com/sukanemoero/booeluo-backend/internal/core/knowledge"
+	"github.com/sukanemoero/booeluo-backend/internal/core/views"
 )
 
 // Processing reads the current revision only, never a stale or foreign job.

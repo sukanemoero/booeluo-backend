@@ -11,7 +11,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
-	"github.com/sukanemoero/booeluo/internal/core/secrets"
+	"github.com/sukanemoero/booeluo-backend/internal/core/secrets"
 )
 
 // Booru HTTP client settings (P1 B2).

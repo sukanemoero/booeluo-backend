@@ -1,6 +1,6 @@
 # Installation
 
-Install and configure booeluo with Docker or Podman. This guide targets `main`, the default installation branch, including permanent image storage and the AI-enabled v6 pipeline. This is an alpha preview; full live acceptance remains pending and it is not a production-stable release. For an existing installation, read [Upgrades and backups](#upgrades-and-backups) first.
+Install and configure booeluo with Docker or Podman. This `dev` guide covers the current alpha development preview, including permanent image storage and the AI-enabled v6 pipeline. The reviewed `main` baseline (`v0.1.0-alpha.1`) has its own installation guide. Neither is a production-stable release. For an existing installation, read [Upgrades and backups](#upgrades-and-backups) first.
 
 ## 1. Requirements
 
@@ -13,11 +13,9 @@ PostgreSQL, NATS JetStream and Moebooru are provided by the container stack. A s
 ## 2. Download
 
 ```bash
-git clone -b main https://github.com/sukanemoero/booeluo.git
+git clone -b dev https://github.com/sukanemoero/booeluo.git
 cd booeluo
 ```
-
-For development or integration testing only, select `dev` instead of `main` in the clone command and follow the documentation at that revision. Do not switch an installed library between branches without reviewing schema and runtime compatibility.
 
 Choose one engine/provider pair for this deployment. The deployment CI matrix includes all three combinations. The Makefile defaults to Podman and `COMPOSE_PROVIDER=auto`. A Make command-line assignment overrides the shell, which overrides `.env`. No repeated shell export or change to global Podman configuration is required when the provider is selected explicitly.
 

@@ -3,7 +3,7 @@ package providers
 import (
 	"strings"
 
-	"github.com/sukanemoero/booeluo/internal/core/provider"
+	"github.com/sukanemoero/booeluo-backend/internal/core/provider"
 )
 
 // VisionCompactV1 bounds the amount of generated v3 detail while retaining

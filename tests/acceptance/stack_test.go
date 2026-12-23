@@ -23,7 +23,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/sukanemoero/booeluo/internal/modules/embedding/mock"
+	"github.com/sukanemoero/booeluo-backend/internal/modules/embedding/mock"
 )
 
 func readSecret(t *testing.T, dir, name string) string {

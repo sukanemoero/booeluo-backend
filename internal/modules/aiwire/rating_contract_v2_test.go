@@ -6,8 +6,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/sukanemoero/booeluo/internal/core/config"
-	"github.com/sukanemoero/booeluo/internal/core/contentrating"
+	"github.com/sukanemoero/booeluo-backend/internal/core/config"
+	"github.com/sukanemoero/booeluo-backend/internal/core/contentrating"
 )
 
 // Catalog does not open provider connections or read API keys.

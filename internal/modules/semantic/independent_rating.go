@@ -1,8 +1,8 @@
 package semantic
 
 import (
-	"github.com/sukanemoero/booeluo/internal/core/contentrating"
-	"github.com/sukanemoero/booeluo/internal/core/evidence"
+	"github.com/sukanemoero/booeluo-backend/internal/core/contentrating"
+	"github.com/sukanemoero/booeluo-backend/internal/core/evidence"
 )
 
 // latestIndependentRating selects the newest valid dedicated result across

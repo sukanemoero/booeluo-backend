@@ -8,14 +8,14 @@ import (
 	"strings"
 	"testing"
 
-	coreattr "github.com/sukanemoero/booeluo/internal/core/attributes"
-	"github.com/sukanemoero/booeluo/internal/core/contentrating"
-	"github.com/sukanemoero/booeluo/internal/core/evidence"
-	"github.com/sukanemoero/booeluo/internal/core/jobs"
-	"github.com/sukanemoero/booeluo/internal/core/knowledge"
-	"github.com/sukanemoero/booeluo/internal/core/vectors"
-	"github.com/sukanemoero/booeluo/internal/modules/embedding"
-	"github.com/sukanemoero/booeluo/internal/modules/semantic"
+	coreattr "github.com/sukanemoero/booeluo-backend/internal/core/attributes"
+	"github.com/sukanemoero/booeluo-backend/internal/core/contentrating"
+	"github.com/sukanemoero/booeluo-backend/internal/core/evidence"
+	"github.com/sukanemoero/booeluo-backend/internal/core/jobs"
+	"github.com/sukanemoero/booeluo-backend/internal/core/knowledge"
+	"github.com/sukanemoero/booeluo-backend/internal/core/vectors"
+	"github.com/sukanemoero/booeluo-backend/internal/modules/embedding"
+	"github.com/sukanemoero/booeluo-backend/internal/modules/semantic"
 )
 
 // Store-level acceptance using the existing disposable PostgreSQL harness.

@@ -4,7 +4,7 @@ import (
 	"context"
 	"testing"
 
-	"github.com/sukanemoero/booeluo/internal/core/transfer"
+	"github.com/sukanemoero/booeluo-backend/internal/core/transfer"
 )
 
 func TestDispatchTransferAuthorization(t *testing.T) {

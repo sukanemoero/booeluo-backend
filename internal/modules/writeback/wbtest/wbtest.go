@@ -19,7 +19,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
-	"github.com/sukanemoero/booeluo/internal/infrastructure/postgres"
+	"github.com/sukanemoero/booeluo-backend/internal/infrastructure/postgres"
 )
 
 // Ctx returns a bounded test context.

@@ -3,7 +3,7 @@ package contentrating
 import (
 	"context"
 
-	"github.com/sukanemoero/booeluo/internal/core/provider"
+	"github.com/sukanemoero/booeluo-backend/internal/core/provider"
 )
 
 // ContractVersion identifies the independently versioned moderation contract.

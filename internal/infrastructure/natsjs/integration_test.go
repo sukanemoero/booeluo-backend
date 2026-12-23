@@ -29,12 +29,12 @@ import (
 	"github.com/nats-io/nats.go"
 	"github.com/nats-io/nats.go/jetstream"
 
-	"github.com/sukanemoero/booeluo/internal/core/config"
-	"github.com/sukanemoero/booeluo/internal/core/jobs"
-	"github.com/sukanemoero/booeluo/internal/core/messaging"
-	"github.com/sukanemoero/booeluo/internal/infrastructure/natsjs"
-	"github.com/sukanemoero/booeluo/internal/infrastructure/postgres"
-	"github.com/sukanemoero/booeluo/internal/modules/outbox"
+	"github.com/sukanemoero/booeluo-backend/internal/core/config"
+	"github.com/sukanemoero/booeluo-backend/internal/core/jobs"
+	"github.com/sukanemoero/booeluo-backend/internal/core/messaging"
+	"github.com/sukanemoero/booeluo-backend/internal/infrastructure/natsjs"
+	"github.com/sukanemoero/booeluo-backend/internal/infrastructure/postgres"
+	"github.com/sukanemoero/booeluo-backend/internal/modules/outbox"
 )
 
 func testCtx(t *testing.T) context.Context {
@@ -51,9 +51,37 @@ func natsConfig(t *testing.T) config.NATSConfig {
 	if url == "" || os.Getenv("BOOELUO_TEST_POSTGRES_DSN") == "" {
 		t.Skip("BOOELUO_TEST_NATS_URL and BOOELUO_TEST_POSTGRES_DSN are required; skipping NATS integration test")
 	}
-	return config.NATSConfig{URL: url, User: os.Getenv("BOOELUO_TEST_NATS_USER"),
+	cfg := config.NATSConfig{
+		URL:            url,
+		User:           os.Getenv("BOOELUO_TEST_NATS_USER"),
 		Password:       config.NewSecret(os.Getenv("BOOELUO_TEST_NATS_PASSWORD")),
-		ConnectTimeout: 5 * time.Second, ReconnectWait: time.Second, MaxReconnects: 5}
+		ConnectTimeout: 5 * time.Second,
+		ReconnectWait:  time.Second,
+		MaxReconnects:  5,
+	}
+	if caPath := os.Getenv("BOOELUO_TEST_NATS_TLS_CA"); caPath != "" {
+		b, err := os.ReadFile(caPath)
+		if err != nil {
+			t.Fatalf("read BOOELUO_TEST_NATS_TLS_CA: %v", err)
+		}
+		cfg.TLS.CAFile = caPath
+		cfg.TLS.Material.CAFile = caPath
+		cfg.TLS.Material.CA = b
+	}
+	if certPath, keyPath := os.Getenv("BOOELUO_TEST_NATS_TLS_CERT"), os.Getenv("BOOELUO_TEST_NATS_TLS_KEY"); certPath != "" && keyPath != "" {
+		cb, err := os.ReadFile(certPath)
+		if err != nil {
+			t.Fatalf("read BOOELUO_TEST_NATS_TLS_CERT: %v", err)
+		}
+		kb, err := os.ReadFile(keyPath)
+		if err != nil {
+			t.Fatalf("read BOOELUO_TEST_NATS_TLS_KEY: %v", err)
+		}
+		cfg.TLS.CertFile, cfg.TLS.KeyFile = certPath, keyPath
+		cfg.TLS.Material.CertFile, cfg.TLS.Material.KeyFile = certPath, keyPath
+		cfg.TLS.Material.Cert, cfg.TLS.Material.Key = cb, config.NewSecret(string(kb))
+	}
+	return cfg
 }
 
 // connect opens a connection with clean IMAGEGRAPH_* streams.

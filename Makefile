@@ -109,11 +109,12 @@ SECRETS_DIR := $(BOOELUO_SECRETS_DIR)
 ifeq ($(filter /%,$(SECRETS_DIR)),)
 $(error BOOELUO_SECRETS_DIR must be an absolute dedicated directory)
 endif
-DEPLOY_INFRA_SECRETS := postgres_password postgres_migrator_password postgres_app_password nats_password
+DEPLOY_INFRA_SECRETS := postgres_password postgres_migrator_password postgres_app_password nats_jetstream_key
 DEPLOY_APP_SECRETS := api_admin_token api_client_token moebooru_service_api_key
 DEPLOY_BASE_SECRETS := $(DEPLOY_INFRA_SECRETS) $(DEPLOY_APP_SECRETS)
 DEPLOY_EXTRA_SECRETS := booru_postgres_password moebooru_secret_key_base moebooru_password_salt moebooru_owner_password moebooru_app_password moebooru_admin_password
 SECRET_FILES = bash deploy/secret-files.sh
+NATS_PKI = bash deploy/nats-pki.sh
 BIND_FILES = CONTAINER_ENGINE='$(CONTAINER_ENGINE)' bash deploy/bind-files.sh
 PREPARE_SERVICE_KEY = $(SECRET_FILES) prepare '$(SECRETS_DIR)' moebooru_service_api_key
 PREPARE_OPTIONAL_SECRETS = $(SECRET_FILES) prepare-existing '$(SECRETS_DIR)' booru_postgres_password moebooru_service_api_key
@@ -145,7 +146,8 @@ endif
 # need an administrator credential in the runtime stack (except legacy mode).
 LOCAL_PG = $(filter bundled bundled-postgres,$(subst $(comma), ,$(COMPOSE_PROFILES)))
 LOCAL_BOORU_PG = $(filter bundled-postgres-booru,$(subst $(comma), ,$(COMPOSE_PROFILES)))
-CORE_REQUIRED_SECRETS = postgres_migrator_password postgres_app_password nats_password $(if $(or $(LOCAL_PG),$(filter 1,$(BOOELUO_LEGACY_SUPERUSER))),postgres_password) $(if $(LOCAL_BOORU_PG),booru_postgres_password)
+LOCAL_NATS = $(filter bundled bundled-nats,$(subst $(comma), ,$(COMPOSE_PROFILES)))
+CORE_REQUIRED_SECRETS = postgres_migrator_password postgres_app_password $(if $(LOCAL_NATS),nats_jetstream_key) $(if $(or $(LOCAL_PG),$(filter 1,$(BOOELUO_LEGACY_SUPERUSER))),postgres_password) $(if $(LOCAL_BOORU_PG),booru_postgres_password)
 # Profiles of compose-up / compose-down: the ones above plus `semantic`
 # (worker-attributes, worker-vision) when AI is enabled.
 comma := ,
@@ -233,7 +235,9 @@ test-deployment-unit:
 	bash tests/deployment/clamav-reload.sh
 	bash tests/deployment/deployment-check.sh
 	bash tests/deployment/compose-model.sh
-	python3 tests/deployment/compose-native.py
+	bash tests/deployment/quadlet-lifecycle.sh
+	python3 -B tests/deployment/test_render_quadlets.py
+	python3 -B tests/deployment/compose-native.py
 
 # Both engines use the same Compose/model tests; a missing provider fails here.
 test-deployment: test-deployment-unit
@@ -362,6 +366,7 @@ compose-config:
 .PHONY: application-secrets-init compose-up-secrets
 secrets-init:
 	@$(SECRET_FILES) init '$(SECRETS_DIR)' $(DEPLOY_INFRA_SECRETS)
+	@$(NATS_PKI) init '$(SECRETS_DIR)'
 	@$(MAKE) application-secrets-init
 
 # Do not generate database/broker passwords here. Bootstrap owns local
@@ -376,6 +381,7 @@ application-secrets-init:
 # A missing live credential is an error, not a request to generate a new one.
 compose-up-secrets:
 	@$(SECRET_FILES) prepare '$(SECRETS_DIR)' $(CORE_REQUIRED_SECRETS) || { echo 'compose-up: run make bootstrap-plan and make bootstrap for new local infrastructure; restore existing or supply external credentials. Never regenerate a live password.' >&2; exit 1; }
+	$(if $(LOCAL_NATS),@$(NATS_PKI) prepare '$(SECRETS_DIR)' || { echo 'compose-up: NATS mTLS PKI missing or invalid; run make bootstrap or supply NATS TLS certificates.' >&2; exit 1; })
 	@$(MAKE) application-secrets-init
 
 # Recheck managed secrets and built-in shared bind sources after replacement.
@@ -383,6 +389,7 @@ compose-up-secrets:
 deployment-prepare:
 	@$(MAKE) ai-managed-directory
 	@$(SECRET_FILES) prepare-existing '$(SECRETS_DIR)' $(DEPLOY_BASE_SECRETS) $(DEPLOY_EXTRA_SECRETS)
+	@$(NATS_PKI) prepare-existing '$(SECRETS_DIR)'
 	@$(BIND_FILES) -- env $(LIBRARY_COMPOSE)
 	$(if $(AI_ON),@COMPOSE_PROFILES='$(UP_PROFILES)' $(BIND_FILES) -- $(COMPOSE))
 
@@ -523,6 +530,7 @@ ai-require-secrets:
 	  test -f '$(SECRETS_DIR)'/$$f || { echo "ai: $(SECRETS_DIR)/$$f is missing: run make bootstrap and make application-secrets-init first (or make secrets-init only for a disposable local setup)" >&2; exit 1; }; \
 	done
 	@$(SECRET_FILES) prepare '$(SECRETS_DIR)' $(CORE_REQUIRED_SECRETS) $(DEPLOY_APP_SECRETS)
+	$(if $(LOCAL_NATS),@$(NATS_PKI) prepare '$(SECRETS_DIR)')
 
 # Everything the AI roles mount must exist before any container is created
 # (a missing bind source would otherwise be created as an empty directory by
@@ -882,6 +890,7 @@ compose-config: booru-compose-config
 # Operator lifecycle; reuse the above service and backup entry points.
 include deploy/lifecycle.mk
 include deploy/deployment-check.mk
+include deploy/quadlet.mk
 
 # ---- Web UI (web/; React + TypeScript + Vite, pnpm). docs/ui-development.md.
 # web-e2e runs Playwright against a running API (default the local mock

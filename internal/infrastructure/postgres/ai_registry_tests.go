@@ -8,7 +8,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
-	"github.com/sukanemoero/booeluo/internal/core/airegistry"
+	"github.com/sukanemoero/booeluo-backend/internal/core/airegistry"
 )
 
 type AIRegistryTestStore struct{pool *pgxpool.Pool}

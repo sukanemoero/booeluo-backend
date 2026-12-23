@@ -4,8 +4,8 @@ import (
 	"bytes"
 	"net/http"
 
-	"github.com/sukanemoero/booeluo/internal/core/heartbeat"
-	"github.com/sukanemoero/booeluo/internal/core/jobs"
+	"github.com/sukanemoero/booeluo-backend/internal/core/heartbeat"
+	"github.com/sukanemoero/booeluo-backend/internal/core/jobs"
 )
 
 type healthBody struct {

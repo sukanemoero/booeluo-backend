@@ -7,10 +7,10 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/sukanemoero/booeluo/internal/core/config"
-	"github.com/sukanemoero/booeluo/internal/core/jobs"
-	"github.com/sukanemoero/booeluo/internal/core/views"
-	"github.com/sukanemoero/booeluo/internal/modules/aiwire"
+	"github.com/sukanemoero/booeluo-backend/internal/core/config"
+	"github.com/sukanemoero/booeluo-backend/internal/core/jobs"
+	"github.com/sukanemoero/booeluo-backend/internal/core/views"
+	"github.com/sukanemoero/booeluo-backend/internal/modules/aiwire"
 )
 
 const aiPath = "/v1/system/ai"

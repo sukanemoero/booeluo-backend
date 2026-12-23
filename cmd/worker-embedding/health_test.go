@@ -4,7 +4,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/sukanemoero/booeluo/internal/core/config"
+	"github.com/sukanemoero/booeluo-backend/internal/core/config"
 )
 
 func TestWorkerLiveness(t *testing.T) {

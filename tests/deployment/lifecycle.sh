@@ -9,7 +9,7 @@ mkdir deploy secrets
 cp "$root/deploy/lifecycle.mk" "$root/deploy/lifecycle-guard.sh" "$root/deploy/secret-files.sh" "$root/deploy/deployment-check.mk" "$root/deploy/deployment-check.sh" "$root/deploy/lifecycle-control.sh" "$root/deploy/compose-model.sh" "$root/deploy/sync-images.sh" "$root/deploy/ai-managed-key-check.sh" "$root/deploy/install-lifecycle.sh" deploy/
 cp "$root/go.mod" "$root/go.sum" "$root/Dockerfile" .
 chmod 700 secrets
-for n in postgres_password postgres_migrator_password postgres_app_password nats_password api_admin_token api_client_token moebooru_service_api_key moebooru_owner_password; do
+for n in postgres_password postgres_migrator_password postgres_app_password nats_jetstream_key api_admin_token api_client_token moebooru_service_api_key moebooru_owner_password; do
   printf 'test-%s\n' "$n" >"secrets/$n"; chmod 644 "secrets/$n"
 done
 export FAKE_LOG=$work/log FAKE_MODEL=$work/model.json
@@ -44,7 +44,7 @@ BOORU_DB_SERVER ?= postgres
 BOORU_COMPOSE = $(CONTAINER_ENGINE) compose
 COMPOSE = $(CONTAINER_ENGINE) compose
 SECRET_FILES = bash deploy/secret-files.sh
-CORE_REQUIRED_SECRETS = postgres_password postgres_migrator_password postgres_app_password nats_password
+CORE_REQUIRED_SECRETS = postgres_password postgres_migrator_password postgres_app_password nats_jetstream_key
 DEPLOY_APP_SECRETS = api_admin_token api_client_token moebooru_service_api_key
 BOORU_SECRETS = moebooru_service_api_key moebooru_owner_password
 comma := ,
@@ -125,7 +125,7 @@ bad install-plan AI_ON=true AI_MODE=managed AI_MASTER_KEY_PATH="$standard_key"
 no_targets
 bad install INSTALL_CONFIRM=1 AI_ON=true AI_MODE=managed AI_MASTER_KEY_PATH="$standard_key"
 no_targets
-rm secrets/ai-managed/master.key
+rm -f -- secrets/ai-managed/master.key
 rmdir secrets/ai-managed
 bad install-plan AI_ON=true AI_MODE=managed AI_MASTER_KEY_PATH=/custom/key
 no_targets
@@ -150,7 +150,7 @@ seq_targets 'ai-import-source-check bootstrap-plan booru-plan bootstrap applicat
 grep -qx 'import core-up 0' log || fail 'import flag leaked into core startup'
 grep -qx 'import ai-up 1' log || fail 'import flag lost before AI startup'
 [[ $(jq -r .context.import state.install) == 1 ]] || fail 'journal did not record resolved import policy'
-rm deploy/providers.yaml
+rm -f -- deploy/providers.yaml
 reset_fixture_install
 FAKE_FAIL_TARGET=booru-up bad install INSTALL_CONFIRM=1 AI_ON=true
 seq_targets 'bootstrap-plan booru-plan bootstrap application-secrets-init booru-secrets-init booru-image booru-provision core-up booru-up'
@@ -174,7 +174,7 @@ bad install INSTALL_CONFIRM=1
 no_targets
 FAKE_MISSING_VOLUME=booeluo-lifecycle-unit_moebooru-data bad up
 no_targets
-rm secrets/moebooru_owner_password
+rm -f -- secrets/moebooru_owner_password
 bad up
 [[ ! -e secrets/moebooru_owner_password ]] || fail 'regenerated a credential'
 printf 'restored\n' >secrets/moebooru_owner_password; chmod 644 secrets/moebooru_owner_password

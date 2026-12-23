@@ -23,7 +23,7 @@ import (
 	"fmt"
 	"math"
 
-	"github.com/sukanemoero/booeluo/internal/core/jobs"
+	"github.com/sukanemoero/booeluo-backend/internal/core/jobs"
 )
 
 // Profile identity of the P0 mock embedder. Changing any of these values

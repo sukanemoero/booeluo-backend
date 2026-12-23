@@ -15,7 +15,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/sukanemoero/booeluo/internal/infrastructure/providers/providermock"
+	"github.com/sukanemoero/booeluo-backend/internal/infrastructure/providers/providermock"
 )
 
 func main() {

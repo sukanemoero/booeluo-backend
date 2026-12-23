@@ -16,10 +16,11 @@ provider=$work/providers.yaml
 mkdir -m 700 "$secrets"
 : > "$work/compose.env"
 : > "$log"
-for name in postgres_password postgres_migrator_password postgres_app_password nats_password api_admin_token api_client_token moebooru_service_api_key; do
+for name in postgres_password postgres_migrator_password postgres_app_password nats_jetstream_key api_admin_token api_client_token moebooru_service_api_key; do
   printf 'fixture-%s\n' "$name" > "$secrets/$name"
   chmod 644 "$secrets/$name"
 done
+bash deploy/nats-pki.sh init "$secrets" >/dev/null
 digest() { find "$secrets" -maxdepth 1 -type f -print0 | sort -z | xargs -0 sha256sum; }
 before=$(digest)
 cat > "$engine" <<'FAKE'
@@ -235,7 +236,7 @@ FAKE_REGISTRY=pending FAKE_IMPORT=bad expect_failure ai-up BOOELUO_AI_MODE=manag
 contains 'fake import failure' "$out"
 absent 'stop worker-attributes' "$log"
 # An existing active release skips the source entirely, even if it is gone.
-rm -- "$provider"
+rm -f -- "$provider"
 FAKE_REGISTRY=pending expect_success ai-up BOOELUO_AI_MODE=managed
 contains 'no provider source; Registry unchanged' "$out"
 absent '-ai-import=' "$log"
@@ -246,7 +247,7 @@ ln -s "$work/absent-provider.yaml" "$provider"
 FAKE_REGISTRY=pending expect_failure ai-up BOOELUO_AI_MODE=managed
 contains 'provider YAML is missing or unreadable' "$out"
 absent '-ai-import=apply' "$log"
-rm -- "$provider"
+rm -f -- "$provider"
 expect_success ai-up BOOELUO_AI_MODE=managed IMPORT_AI=1
 contains 'existing active release retained' "$out"
 absent 'compose.ai-import.yaml' "$log"
@@ -256,7 +257,7 @@ printf 'version: 2\n' > "$provider"
 
 # Storage commands and diagnostics must not load the AI provider overlay.
 # A missing provider file must not prevent the storage chain from starting.
-rm -- "$provider"
+rm -f -- "$provider"
 expect_success ai-down
 contains 'stop worker-attributes worker-vision' "$log"
 absent 'compose.ai.yaml' "$log"

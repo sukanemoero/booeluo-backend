@@ -1,72 +1,100 @@
-name: Writeback feature validation
+name: Writeback validation
 
-on:
+'on':
+  workflow_call:
+  workflow_dispatch:
   push:
     branches:
+      - dev
+      - 'integration/*'
       - 'feat/automatic-or-tag-writeback'
       - 'feat/automatic-or-tag-writeback-*'
+    paths:
+      - 'go.mod'
+      - 'go.sum'
+      - 'api/openapi.yaml'
+      - 'cmd/**'
+      - 'internal/core/config/**'
+      - 'internal/core/jobs/**'
+      - 'internal/infrastructure/moebooru/**'
+      - 'internal/modules/api/**'
+      - 'internal/modules/s5wire/**'
+      - 'internal/modules/semanticsteps/**'
+      - 'internal/modules/writeback/**'
+      - '.github/workflows/writeback-validation.yml'
+  pull_request:
+    branches:
+      - dev
+      - 'integration/*'
+    paths:
+      - 'go.mod'
+      - 'go.sum'
+      - 'api/openapi.yaml'
+      - 'cmd/**'
+      - 'internal/core/config/**'
+      - 'internal/core/jobs/**'
+      - 'internal/infrastructure/moebooru/**'
+      - 'internal/modules/api/**'
+      - 'internal/modules/s5wire/**'
+      - 'internal/modules/semanticsteps/**'
+      - 'internal/modules/writeback/**'
+      - '.github/workflows/writeback-validation.yml'
 
 permissions:
   contents: read
 
 concurrency:
-  group: writeback-validation-${{ github.ref }}
-  cancel-in-progress: true
+  group: writeback-validation-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref_type != 'tag' }}
 
 jobs:
-  core:
+  writeback-backend:
+    name: Backend writeback format, vet, build, unit and race tests
     runs-on: ubuntu-24.04
-    timeout-minutes: 25
+    timeout-minutes: 15
     env:
       GIT_DEFAULT_HASH: sha256
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
         with:
-          ref: ${{ github.ref_name }}
           persist-credentials: false
-      - name: Verify exact event commit
-        run: test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
-      - uses: actions/setup-go@v5
-        with:
-          go-version-file: go.mod
-          cache: true
-      - uses: pnpm/action-setup@v4
-        with:
-          version: 10
-          run_install: false
-      - uses: actions/setup-node@v4
-        with:
-          node-version: '24'
-          cache: pnpm
-          cache-dependency-path: web/pnpm-lock.yaml
-      - name: Install locked dependencies
-        run: |
-          go mod download
-          make web-install
-      - name: Export isolated review tooling
+      - name: Verify exact SHA-256 event commit
         shell: bash
         run: |
           set -euo pipefail
-          mkdir -p "$RUNNER_TEMP/writeback-toolkit"
-          tar -C "$(go env GOROOT)" -czf "$RUNNER_TEMP/writeback-toolkit/go.tar.gz" .
-          tar -C "$(go env GOMODCACHE)" -czf "$RUNNER_TEMP/writeback-toolkit/gomod.tar.gz" .
-          tar -C web -czf "$RUNNER_TEMP/writeback-toolkit/node_modules.tar.gz" node_modules
-          cp "$(command -v node)" "$RUNNER_TEMP/writeback-toolkit/node"
-          git rev-parse HEAD > "$RUNNER_TEMP/writeback-toolkit/HEAD"
-      - uses: actions/upload-artifact@v4
-        with:
-          name: writeback-toolkit-${{ github.sha }}
-          path: ${{ runner.temp }}/writeback-toolkit/
-          retention-days: 1
-          compression-level: 0
-      - name: Go format, vet, unit tests and build
-        run: make fmt-check vet test build
-      - name: Writeback race tests
-        run: go test -race -count=1 ./internal/modules/writeback/... ./internal/modules/s5wire/... ./internal/modules/api/... ./internal/core/config/... ./internal/core/jobs/... ./internal/infrastructure/moebooru/... ./internal/modules/semanticsteps/...
-      - name: Generated API types are current
+          test "$(git rev-parse --show-object-format)" = "sha256"
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+      - name: Go format, vet, build, unit and race tests
+        shell: bash
         run: |
-          cd web
-          pnpm run gen:api
-          git diff --exit-code -- src/core/api/schema.d.ts
-      - name: Frontend validation
-        run: make web-test web-build
+          test "$(podman --remote=false info --format '{{.Host.Security.Rootless}}')" = true
+          go_image=$(sed -n 's/^ARG GO_IMAGE=//p' Dockerfile)
+          podman run -i --name go-checks --userns=keep-id --security-opt=no-new-privileges \
+            -v "$PWD:/workspace:ro" -w /workspace -e HOME=/tmp \
+            -e GOPATH=/tmp/go -e GOTOOLCHAIN=local "$go_image" bash -seuo pipefail <<'BASH'
+          set -euo pipefail
+          out="$(gofmt -l ./internal/modules/writeback ./internal/modules/s5wire ./internal/infrastructure/moebooru ./internal/modules/semanticsteps)"
+          if [ -n "$out" ]; then echo "gofmt needed:"; echo "$out"; exit 1; fi
+          go vet ./...
+          go build ./cmd/...
+          go test -count=1 \
+            ./internal/modules/writeback/... \
+            ./internal/modules/s5wire/... \
+            ./internal/modules/api/... \
+            ./internal/core/config/... \
+            ./internal/core/jobs/... \
+            ./internal/infrastructure/moebooru/... \
+            ./internal/modules/semanticsteps/...
+          go test -race -count=1 \
+            ./internal/modules/writeback/... \
+            ./internal/modules/s5wire/... \
+            ./internal/modules/api/... \
+            ./internal/core/config/... \
+            ./internal/core/jobs/... \
+            ./internal/infrastructure/moebooru/... \
+            ./internal/modules/semanticsteps/...
+          BASH
+      - name: Collect sanitized diagnostics on failure
+        if: failure()
+        shell: bash
+        run: CONTAINER_ENGINE=podman bash deploy/collect-diagnostics.sh "" 60

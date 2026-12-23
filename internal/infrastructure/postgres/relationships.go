@@ -6,11 +6,11 @@ import (
 	"errors"
 
 	"github.com/jackc/pgx/v5"
-	coreattr "github.com/sukanemoero/booeluo/internal/core/attributes"
-	"github.com/sukanemoero/booeluo/internal/core/jobs"
-	"github.com/sukanemoero/booeluo/internal/core/knowledge"
-	"github.com/sukanemoero/booeluo/internal/core/relationships"
-	"github.com/sukanemoero/booeluo/internal/core/views"
+	coreattr "github.com/sukanemoero/booeluo-backend/internal/core/attributes"
+	"github.com/sukanemoero/booeluo-backend/internal/core/jobs"
+	"github.com/sukanemoero/booeluo-backend/internal/core/knowledge"
+	"github.com/sukanemoero/booeluo-backend/internal/core/relationships"
+	"github.com/sukanemoero/booeluo-backend/internal/core/views"
 )
 
 type fingerprintRef struct {

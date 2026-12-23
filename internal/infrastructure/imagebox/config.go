@@ -3,8 +3,8 @@ package imagebox
 import (
 	"time"
 
-	"github.com/sukanemoero/booeluo/internal/core/config"
-	"github.com/sukanemoero/booeluo/internal/infrastructure/imaging"
+	"github.com/sukanemoero/booeluo-backend/internal/core/config"
+	"github.com/sukanemoero/booeluo-backend/internal/infrastructure/imaging"
 )
 
 // LimitsFromConfig maps the security section's content limits.

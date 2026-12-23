@@ -26,8 +26,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/sukanemoero/booeluo/internal/core/jobs"
-	"github.com/sukanemoero/booeluo/internal/core/secrets"
+	"github.com/sukanemoero/booeluo-backend/internal/core/jobs"
+	"github.com/sukanemoero/booeluo-backend/internal/core/secrets"
 )
 
 // Role identifies the long-running or one-shot process a binary implements.
@@ -280,6 +280,8 @@ type Config struct {
 	Coordinator CoordinatorConfig `yaml:"coordinator"`
 	Worker      WorkerConfig      `yaml:"worker"`
 	API         APIConfig         `yaml:"api"`
+	// Federation configures integrated Security/Core peers (config_federation.go).
+	Federation FederationConfig `yaml:"federation"`
 	// Embedding holds module settings of the worker-embedding role
 	// (embedding.postgres); see PostgresOverride.
 	Embedding EmbeddingConfig `yaml:"embedding"`
@@ -734,6 +736,7 @@ func defaults() Config {
 		Writeback:  defaultWriteback(),
 		Lifecycle:  defaultLifecycle(),
 		API: APIConfig{
+			RateLimitRPM:  600,
 			ListenAddress: DefaultAPIListenAddress, MaxBodyBytes: 16 << 10,
 			ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 15 * time.Second, WriteTimeout: 30 * time.Second,
 			IdleTimeout: time.Minute, RequestTimeout: 10 * time.Second, DefaultPageSize: 20, MaxPageSize: 100,
@@ -827,9 +830,10 @@ func (c *Config) Validate() error {
 		errs = append(errs, c.Health.validate()...)
 	}
 	if c.Role == RoleAPI {
-		errs = append(errs, c.API.validate()...)
+		errs = append(errs, c.API.validateWithMode(c.Federation.IsIntegrated())...)
 		errs = append(errs, c.API.validateWeb(c.Writeback.IsProduction())...)
 	}
+	errs = append(errs, c.Federation.validate(c.Role, c.API)...)
 	if c.Role == RoleWorkerMetadata {
 		errs = append(errs, c.validateMetadata()...)
 	}
@@ -905,8 +909,9 @@ func (p PostgresConfig) validate() []error {
 	if p.MaxConns < MinPostgresMaxConns || p.MaxConns > MaxPostgresMaxConns {
 		add("postgres.max_conns %d must be between %d and %d", p.MaxConns, MinPostgresMaxConns, MaxPostgresMaxConns)
 	}
-	if p.Password.Empty() {
-		add("postgres password is required (postgres.password_file / BOOELUO_POSTGRES_PASSWORD_FILE, postgres.cnpg_secret_dir, or postgres.password / BOOELUO_POSTGRES_PASSWORD)")
+	hasClientCert := len(p.TLS.Cert) > 0 && !p.TLS.Key.Empty()
+	if p.Password.Empty() && !(p.SSLMode == "verify-full" && hasClientCert) {
+		add("postgres password is required unless sslmode=verify-full with client certificate and key (postgres.password_file / BOOELUO_POSTGRES_PASSWORD_FILE, postgres.cnpg_secret_dir, or postgres.password / BOOELUO_POSTGRES_PASSWORD)")
 	}
 
 	return errs
@@ -919,11 +924,16 @@ func (n NATSConfig) validate() []error {
 	if err := validateNATSURL(n.URL); err != nil {
 		add("nats.url: %w", err)
 	}
-	if !identRe.MatchString(n.User) {
+	hasClientCert := n.TLSEnabled() && len(n.TLS.Material.Cert) > 0 && !n.TLS.Material.Key.Empty()
+	if !hasClientCert {
+		if !identRe.MatchString(n.User) {
+			add("nats.user %q must match %s", n.User, identRe)
+		}
+		if n.Password.Empty() {
+			add("nats password is required unless TLS client cert auth is configured (nats.password_file / BOOELUO_NATS_PASSWORD_FILE, or nats.password / BOOELUO_NATS_PASSWORD)")
+		}
+	} else if n.User != "" && !identRe.MatchString(n.User) {
 		add("nats.user %q must match %s", n.User, identRe)
-	}
-	if n.Password.Empty() {
-		add("nats password is required (nats.password_file / BOOELUO_NATS_PASSWORD_FILE, or nats.password / BOOELUO_NATS_PASSWORD)")
 	}
 	t := n.TLS
 	for _, f := range []struct{ key, val string }{

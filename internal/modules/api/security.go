@@ -9,9 +9,9 @@ import (
 	"context"
 	"errors"
 
-	"github.com/sukanemoero/booeluo/internal/core/jobs"
-	"github.com/sukanemoero/booeluo/internal/core/storage"
-	"github.com/sukanemoero/booeluo/internal/core/uploadsec"
+	"github.com/sukanemoero/booeluo-backend/internal/core/jobs"
+	"github.com/sukanemoero/booeluo-backend/internal/core/storage"
+	"github.com/sukanemoero/booeluo-backend/internal/core/uploadsec"
 )
 
 // securityView is the upload security dimension. State is "pending" until

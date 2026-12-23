@@ -11,8 +11,8 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/sukanemoero/booeluo/internal/core/jobs"
-	"github.com/sukanemoero/booeluo/internal/core/provider"
+	"github.com/sukanemoero/booeluo-backend/internal/core/jobs"
+	"github.com/sukanemoero/booeluo-backend/internal/core/provider"
 )
 
 // testLedger copies policy.json into a temp dir; the real ledger.jsonl is

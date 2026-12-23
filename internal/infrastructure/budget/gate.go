@@ -10,8 +10,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/sukanemoero/booeluo/internal/core/jobs"
-	"github.com/sukanemoero/booeluo/internal/core/provider"
+	"github.com/sukanemoero/booeluo-backend/internal/core/jobs"
+	"github.com/sukanemoero/booeluo-backend/internal/core/provider"
 )
 
 // settleTimeout bounds a settlement, which runs even when the caller's

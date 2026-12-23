@@ -8,7 +8,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"github.com/sukanemoero/booeluo/internal/core/heartbeat"
+	"github.com/sukanemoero/booeluo-backend/internal/core/heartbeat"
 	"image"
 	"image/color"
 	"image/png"
@@ -21,7 +21,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
-	"github.com/sukanemoero/booeluo/internal/modules/embedding/mock"
+	"github.com/sukanemoero/booeluo-backend/internal/modules/embedding/mock"
 )
 
 // apiClient talks to one api base URL with a bearer token.

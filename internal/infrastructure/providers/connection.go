@@ -33,7 +33,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/sukanemoero/booeluo/internal/core/secrets"
+	"github.com/sukanemoero/booeluo-backend/internal/core/secrets"
 )
 
 // Dialect is the request/response shape family of a connection.

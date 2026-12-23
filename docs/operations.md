@@ -1,6 +1,6 @@
 # Operations
 
-How to run the booeluo stack with Compose, what the one-shot `migrate` step does, and how to observe a running system. To install the stack for the first time, follow [installation.md](installation.md); this page is the reference behind it. Configuration keys are described in [configuration.md](configuration.md).
+How to run the booeluo stack with Compose or Rootless Podman Quadlets, what the one-shot `migrate` step does, and how to observe a running system. For R3 integrated four-service deployments (Rootless Podman + systemd user Quadlets via `make quadlet-*` / `scripts/backend-lifecycle`, separate provisioning and migration from routine `up`, and peer contract boundaries), see [four-service-integration.md](four-service-integration.md). To install the standalone stack for the first time, follow [installation.md](installation.md); this page is the reference behind it. Configuration keys are described in [configuration.md](configuration.md).
 
 - [Daily operations step by step](#daily-operations-step-by-step)
 - [Running with Compose](#running-with-compose)
@@ -1120,3 +1120,20 @@ make cleanup CHECK=1 list configured volumes and project containers without
 deleting anything. The apply commands fail closed. Do not use a global prune
 or remove external/shared storage. Existing backup/restore procedures remain
 the authoritative data-protection paths.
+
+## OCI image release gate
+
+From a clean checkout of the release commit, review its successful CI run before tagging:
+
+```bash
+gh run list --workflow deployment-validation.yml --commit "$(git rev-parse HEAD)" --status success
+# Proceed only after the CI run for HEAD is listed.
+git tag v0.2.0
+git push origin refs/tags/v0.2.0
+```
+
+Release tags and `main` pushes rerun CI before publishing to GHCR.
+The publish run summary and `digests` artifact contain immutable image references.
+Once `sukanemoero/booeluo` exists, optionally set the Actions secret
+`BOOELUO_DISPATCH_TOKEN` with Actions write access there. Its
+`update-images-lock.yml` must accept `source_repository` and `source_run_id`.

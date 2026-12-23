@@ -112,18 +112,18 @@ ln -s "$TMP/external.conf" deploy/postgres/link
 bad db-provision
 [ ! -s "$LABEL_LOG" ]
 grep -Fq 'symlink' "$TMP/error"
-rm deploy/postgres/link
+rm -f -- deploy/postgres/link
 ln deploy/postgres/provision.sh "$TMP/hardlink"
 bad db-provision
 [ ! -s "$LABEL_LOG" ]
 grep -Fq 'multiply-linked' "$TMP/error"
-rm "$TMP/hardlink"
+rm -f -- "$TMP/hardlink"
 mv deploy/nats/nats-server.conf deploy/nats/saved
 ln -s "$TMP/external.conf" deploy/nats/nats-server.conf
 bad nats
 [ ! -s "$LABEL_LOG" ]
 grep -Fq 'symlink' "$TMP/error"
-rm deploy/nats/nats-server.conf
+rm -f -- deploy/nats/nats-server.conf
 bad nats
 grep -Fq 'missing bind source' "$TMP/error"
 CONTAINER_ENGINE=docker DOCKER_HOST=tcp://remote:2375 bad nats

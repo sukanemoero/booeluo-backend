@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/sukanemoero/booeluo/internal/core/health"
+	"github.com/sukanemoero/booeluo-backend/internal/core/health"
 )
 
 // The mapping keeps fixed identifiers and durations only: no error text.

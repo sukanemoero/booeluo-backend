@@ -2,7 +2,7 @@ package api
 
 import (
     "net/http"
-    "github.com/sukanemoero/booeluo/internal/core/airegistry"
+    "github.com/sukanemoero/booeluo-backend/internal/core/airegistry"
 )
 
 func(s *Server) activeAIConfiguration(w http.ResponseWriter,r *http.Request,_ *principal){

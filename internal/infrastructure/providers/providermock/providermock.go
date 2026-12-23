@@ -19,7 +19,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/sukanemoero/booeluo/internal/core/provider"
+	"github.com/sukanemoero/booeluo-backend/internal/core/provider"
 )
 
 // Counts are the requests served per endpoint.

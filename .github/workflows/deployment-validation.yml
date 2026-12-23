@@ -1,53 +1,196 @@
-name: Deployment compatibility
+name: Rootless Podman CI and Deployment Validation
 
-on:
+'on':
+  workflow_call:
   workflow_dispatch:
+    inputs:
+      run_legacy_compose_stack:
+        description: 'Run full legacy Rootless Podman Compose stack compatibility matrix'
+        required: false
+        type: boolean
+        default: true
   push:
-    branches: [dev, fix/deployment-stability]
-    paths: ['.env.example', 'Makefile', 'Dockerfile', '.dockerignore', 'go.mod', 'go.sum', 'cmd/**', 'internal/**', 'deploy/**', 'tests/**', 'testdata/**', 'api/**', 'README.md', 'docs/installation.md', 'docs/operations.md', 'docs/testing.md', 'docs/dynamic-ai-provider-management.md', '.github/workflows/deployment-validation.yml']
+    branches: [dev, main, 'integration/*']
+    tags: ['v*']
   pull_request:
-    paths: ['.env.example', 'Makefile', 'Dockerfile', '.dockerignore', 'go.mod', 'go.sum', 'cmd/**', 'internal/**', 'deploy/**', 'tests/**', 'testdata/**', 'api/**', 'README.md', 'docs/installation.md', 'docs/operations.md', 'docs/testing.md', 'docs/dynamic-ai-provider-management.md', '.github/workflows/deployment-validation.yml']
+    branches: [dev, main, 'integration/*']
 
 permissions:
   contents: read
 
 concurrency:
-  group: deployment-${{ github.ref }}
-  cancel-in-progress: true
+  group: deployment-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref_type != 'tag' }}
+
+env:
+  GIT_DEFAULT_HASH: sha256
 
 jobs:
-  deployment:
-    name: ${{ matrix.engine }} / ${{ matrix.provider }} deployment
+  writeback:
+    uses: ./.github/workflows/writeback-validation.yml
+
+  fast-gate:
+    name: Fast Gate (Go build, unit/race, Python Quadlet & Compose unit tests)
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Verify exact SHA-256 event commit
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse --show-object-format)" = "sha256"
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - name: Install Python deployment test dependencies
+        shell: bash
+        run: |
+          set -euo pipefail
+          python -m pip install PyYAML python-dotenv
+      - name: Go build, unit tests and targeted race tests
+        shell: bash
+        run: |
+          test "$(podman --remote=false info --format '{{.Host.Security.Rootless}}')" = true
+          go_image=$(sed -n 's/^ARG GO_IMAGE=//p' Dockerfile)
+          podman run -i --name go-checks --userns=keep-id --security-opt=no-new-privileges \
+            -v "$PWD:/workspace:ro" -w /workspace -e HOME=/tmp \
+            -e GOPATH=/tmp/go -e GOTOOLCHAIN=local "$go_image" bash -seuo pipefail <<'BASH'
+          go build ./cmd/...
+          go test -count=1 ./...
+          go test -race -count=1 \
+            ./internal/core/config/... \
+            ./internal/infrastructure/securityclient/... \
+            ./internal/infrastructure/coreclient/... \
+            ./internal/infrastructure/peertls/... \
+            ./internal/modules/execution/... \
+            ./internal/modules/api/... \
+            ./internal/modules/coordinator/... \
+            ./internal/modules/outbox/... \
+            ./internal/modules/ratelimit/... \
+            ./internal/runtime/...
+          BASH
+      - name: Run Python Quadlet and deployment unit tests
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -B -m unittest discover -s tests/deployment -p 'test_*.py' -v
+          python3 -B tests/deployment/compose-native.py -v
+          python3 -B -m unittest discover -s scripts -p 'test_*.py' -v
+          bash tests/deployment/quadlet-lifecycle.sh
+
+      - name: Collect sanitized diagnostics on failure
+        if: failure()
+        shell: bash
+        run: CONTAINER_ENGINE=podman bash deploy/collect-diagnostics.sh "" 60
+
+  rootless-quadlet-validation:
+    name: Rootless Podman Quadlet Validation (static + runtime)
+    needs: fast-gate
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Verify exact SHA-256 event commit
+        shell: bash
+        run: |
+          test "$(git rev-parse --show-object-format)" = sha256
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+      - name: Prepare Rootless Podman and systemd user session
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y podman uidmap slirp4netns fuse-overlayfs jq openssl
+          uid=$(id -u)
+          sudo loginctl enable-linger "$USER"
+          sudo systemctl start "user@$uid.service"
+          export XDG_RUNTIME_DIR="/run/user/$uid"
+          export DBUS_SESSION_BUS_ADDRESS="unix:path=$XDG_RUNTIME_DIR/bus"
+          test "$(podman info --format '{{.Host.Security.Rootless}}')" = true
+          printf 'XDG_RUNTIME_DIR=%s\nDBUS_SESSION_BUS_ADDRESS=%s\n' "$XDG_RUNTIME_DIR" "$DBUS_SESSION_BUS_ADDRESS" >> "$GITHUB_ENV"
+      - name: Validate Quadlets (static baseline, systemd generator, and live runtime)
+        shell: bash
+        run: CONTAINER_ENGINE=podman bash tests/deployment/validate-quadlets.sh
+      - name: Collect sanitized diagnostics on failure
+        if: failure()
+        shell: bash
+        run: CONTAINER_ENGINE=podman bash deploy/collect-diagnostics.sh "" 60
+
+  live-rootless-integration:
+    name: Live Rootless Podman Integration (PG18 mTLS + NATS 2.15.3 mTLS/AES/ACLs)
+    needs: fast-gate
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Verify exact SHA-256 event commit
+        shell: bash
+        run: |
+          test "$(git rev-parse --show-object-format)" = sha256
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+      - name: Prepare Rootless Podman
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y podman uidmap slirp4netns fuse-overlayfs jq openssl
+          uid=$(id -u)
+          sudo loginctl enable-linger "$USER"
+          sudo systemctl start "user@$uid.service"
+          export XDG_RUNTIME_DIR="/run/user/$uid"
+          export DBUS_SESSION_BUS_ADDRESS="unix:path=$XDG_RUNTIME_DIR/bus"
+          test "$(podman info --format '{{.Host.Security.Rootless}}')" = true
+          printf 'XDG_RUNTIME_DIR=%s\nDBUS_SESSION_BUS_ADDRESS=%s\n' "$XDG_RUNTIME_DIR" "$DBUS_SESSION_BUS_ADDRESS" >> "$GITHUB_ENV"
+      - name: Run live PostgreSQL 18 and NATS 2.15.3 mTLS integration tests
+        shell: bash
+        run: |
+          go_image=$(sed -n 's/^ARG GO_IMAGE=//p' Dockerfile)
+          CONTAINER_ENGINE=podman BOOELUO_MTLS_GO_IMAGE="$go_image" bash tests/deployment/live-mtls-integration.sh
+      - name: Collect sanitized diagnostics on failure
+        if: failure()
+        shell: bash
+        run: CONTAINER_ENGINE=podman bash deploy/collect-diagnostics.sh "" 60
+
+  legacy-compose-compat:
+    if: github.workflow == 'Rootless Podman CI and Deployment Validation' && github.event_name == 'workflow_dispatch'
+    name: Legacy Compose Compatibility (podman / ${{ matrix.provider }})
+    needs: fast-gate
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - engine: docker
-            provider: docker-compose
-          - engine: podman
-            provider: docker-compose
-          - engine: podman
-            provider: podman-compose
+        provider: [docker-compose, podman-compose]
     env:
-      GIT_DEFAULT_HASH: sha256
-      CONTAINER_ENGINE: ${{ matrix.engine }}
+      CONTAINER_ENGINE: podman
       COMPOSE_PROVIDER: ${{ matrix.provider }}
       BOOELUO_AI_ENABLED: 'false'
-      BOOELUO_BOOTSTRAP_LIVE_PROJECT: booeluo-ci-${{ github.run_id }}-${{ github.run_attempt }}-${{ matrix.engine }}-${{ matrix.provider }}
+      BOOELUO_BOOTSTRAP_LIVE_PROJECT: booeluo-ci-${{ github.run_id }}-${{ github.run_attempt }}-${{ matrix.provider }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
         with:
           persist-credentials: false
-      - uses: actions/setup-go@v5
+      - name: Verify exact SHA-256 event commit
+        shell: bash
+        run: |
+          test "$(git rev-parse --show-object-format)" = sha256
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+      - uses: actions/setup-go@v6
         with:
           go-version-file: go.mod
           cache: true
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v6
         with:
           python-version: '3.12'
-      - name: Install adapter and native provider test dependencies
+      - name: Install Python Compose adapter dependencies
         shell: bash
         run: |
           set -euo pipefail
@@ -55,101 +198,106 @@ jobs:
           if [ "$COMPOSE_PROVIDER" = podman-compose ]; then
             python -m pip install podman-compose==1.6.0
           fi
-      - name: Prepare rootless Podman and its Compose provider
-        if: matrix.engine == 'podman'
+      - name: Prepare Rootless Podman and discover Compose provider
         shell: bash
         run: |
           set -euo pipefail
           sudo apt-get update
-          sudo apt-get install -y podman uidmap slirp4netns fuse-overlayfs
+          sudo apt-get install -y podman uidmap slirp4netns fuse-overlayfs jq openssl
           uid=$(id -u)
           sudo loginctl enable-linger "$USER"
           sudo systemctl start "user@$uid.service"
           export XDG_RUNTIME_DIR="/run/user/$uid"
           export DBUS_SESSION_BUS_ADDRESS="unix:path=$XDG_RUNTIME_DIR/bus"
-          systemctl --user enable --now podman.socket
+          if [[ "$COMPOSE_PROVIDER" == docker-compose ]]; then
+            systemctl --user enable --now podman.socket
+          fi
           if [ "$COMPOSE_PROVIDER" = podman-compose ]; then
             provider=$(command -v podman-compose)
           else
-            provider=$(docker info --format '{{json .ClientInfo.Plugins}}' | jq -er '.[] | select(.Name == "compose") | .Path')
+            provider=""
+            for cand in \
+              /usr/libexec/docker/cli-plugins/docker-compose \
+              /usr/lib/docker/cli-plugins/docker-compose \
+              /usr/local/lib/docker/cli-plugins/docker-compose \
+              /usr/local/libexec/docker/cli-plugins/docker-compose \
+              "$HOME/.docker/cli-plugins/docker-compose" \
+              "$(command -v docker-compose || true)"; do
+              if [ -n "$cand" ] && [ -x "$cand" ]; then
+                provider="$cand"
+                break
+              fi
+            done
           fi
-          test -x "$provider"
+          test -n "$provider" && test -x "$provider"
           export PODMAN_COMPOSE_PROVIDER="$provider"
           test "$(podman info --format '{{.Host.Security.Rootless}}')" = true
-          printf 'XDG_RUNTIME_DIR=%s\nDBUS_SESSION_BUS_ADDRESS=%s\nPODMAN_COMPOSE_PROVIDER=%s\n' "$XDG_RUNTIME_DIR" "$DBUS_SESSION_BUS_ADDRESS" "$provider" >> "$GITHUB_ENV"
-      - name: Verify engine and Compose provider
+          printf 'XDG_RUNTIME_DIR=%s\nDBUS_SESSION_BUS_ADDRESS=%s\nPODMAN_COMPOSE_PROVIDER=%s\n' \
+            "$XDG_RUNTIME_DIR" "$DBUS_SESSION_BUS_ADDRESS" "$provider" >> "$GITHUB_ENV"
+      - name: Verify Rootless Podman and Compose provider
         run: |
-          "$CONTAINER_ENGINE" version
-          "$CONTAINER_ENGINE" info >/dev/null
+          podman version
+          podman info >/dev/null
           make compose-provider
-          "$CONTAINER_ENGINE" compose version
+          bash deploy/compose-compat.sh podman compose version
       - name: Host tests, Compose model and simulated bootstrap
         run: make test-deployment
-      - name: Compile and test role commands and runtime health
-        if: matrix.engine == 'docker'
-        run: go test -count=1 ./cmd/... ./internal/runtime/health/...
-      - name: Disposable live PostgreSQL/NATS bootstrap and recovery
+      - name: Disposable live PostgreSQL 18 / NATS 2.15.3 bootstrap and recovery
         run: make test-deployment-live
-      # Ubuntu hosted runners are not SELinux Enforcing evidence.
+      - name: Collect sanitized diagnostics on failure
+        if: failure()
+        shell: bash
+        run: CONTAINER_ENGINE=podman bash deploy/collect-diagnostics.sh "$BOOELUO_BOOTSTRAP_LIVE_PROJECT" 60
 
-  library-stack:
-    name: ${{ matrix.engine }} / ${{ matrix.provider }} / ${{ matrix.scenario }} / PG${{ matrix.pg }}
+  legacy-compose-full-stack:
+    name: Legacy Full Stack (podman / ${{ matrix.provider }} / ${{ matrix.scenario }} / PG${{ matrix.pg }})
+    if: github.workflow == 'Rootless Podman CI and Deployment Validation' && github.event_name == 'workflow_dispatch' && inputs.run_legacy_compose_stack
+    needs: [fast-gate, legacy-compose-compat]
     runs-on: ubuntu-24.04
-    timeout-minutes: 90
+    # Justified 35m limit: builds 9 Go role images + Moebooru Ruby/Rails image,
+    # updates ClamAV signatures, and runs install/upload/AI-enable/restart cycle.
+    timeout-minutes: 35
     strategy:
       fail-fast: false
       matrix:
         include:
-          - engine: docker
-            provider: docker-compose
+          - provider: docker-compose
             scenario: storage-to-managed
             pg: '1'
-          - engine: podman
-            provider: docker-compose
+          - provider: podman-compose
             scenario: storage-to-managed
             pg: '1'
-          - engine: podman
-            provider: podman-compose
-            scenario: storage-to-managed
-            pg: '1'
-          - engine: docker
-            provider: docker-compose
+          - provider: docker-compose
             scenario: managed
             pg: '1'
-          - engine: podman
-            provider: docker-compose
+          - provider: podman-compose
             scenario: managed
             pg: '1'
-          - engine: podman
-            provider: podman-compose
-            scenario: managed
-            pg: '1'
-          - engine: docker
-            provider: docker-compose
+          - provider: docker-compose
             scenario: managed
             pg: '2'
-          - engine: podman
-            provider: docker-compose
-            scenario: managed
-            pg: '2'
-          - engine: podman
-            provider: podman-compose
+          - provider: podman-compose
             scenario: managed
             pg: '2'
     env:
-      CONTAINER_ENGINE: ${{ matrix.engine }}
+      CONTAINER_ENGINE: podman
       COMPOSE_PROVIDER: ${{ matrix.provider }}
       DEPLOY_LIVE_AI_SCENARIO: ${{ matrix.scenario }}
       DEPLOY_LIVE_POSTGRES_INSTANCES: ${{ matrix.pg }}
-      GIT_DEFAULT_HASH: sha256
+      DEPLOY_WAIT_TIMEOUT: '300'
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
         with:
           persist-credentials: false
-      - uses: actions/setup-python@v5
+      - name: Verify exact SHA-256 event commit
+        shell: bash
+        run: |
+          test "$(git rev-parse --show-object-format)" = sha256
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+      - uses: actions/setup-python@v6
         with:
           python-version: '3.12'
-      - name: Install adapter and native provider test dependencies
+      - name: Install Python Compose adapter dependencies
         shell: bash
         run: |
           set -euo pipefail
@@ -157,36 +305,52 @@ jobs:
           if [ "$COMPOSE_PROVIDER" = podman-compose ]; then
             python -m pip install podman-compose==1.6.0
           fi
-      - name: Prepare rootless Podman and its Compose provider
-        if: matrix.engine == 'podman'
+      - name: Prepare Rootless Podman and discover Compose provider
         shell: bash
         run: |
           set -euo pipefail
           sudo apt-get update
-          sudo apt-get install -y podman uidmap slirp4netns fuse-overlayfs
+          sudo apt-get install -y podman uidmap slirp4netns fuse-overlayfs jq openssl
           uid=$(id -u)
           sudo loginctl enable-linger "$USER"
           sudo systemctl start "user@$uid.service"
           export XDG_RUNTIME_DIR="/run/user/$uid"
           export DBUS_SESSION_BUS_ADDRESS="unix:path=$XDG_RUNTIME_DIR/bus"
-          systemctl --user enable --now podman.socket
+          if [[ "$COMPOSE_PROVIDER" == docker-compose ]]; then
+            systemctl --user enable --now podman.socket
+          fi
           if [ "$COMPOSE_PROVIDER" = podman-compose ]; then
             provider=$(command -v podman-compose)
           else
-            provider=$(docker info --format '{{json .ClientInfo.Plugins}}' | jq -er '.[] | select(.Name == "compose") | .Path')
+            provider=""
+            for cand in \
+              /usr/libexec/docker/cli-plugins/docker-compose \
+              /usr/lib/docker/cli-plugins/docker-compose \
+              /usr/local/lib/docker/cli-plugins/docker-compose \
+              /usr/local/libexec/docker/cli-plugins/docker-compose \
+              "$HOME/.docker/cli-plugins/docker-compose" \
+              "$(command -v docker-compose || true)"; do
+              if [ -n "$cand" ] && [ -x "$cand" ]; then
+                provider="$cand"
+                break
+              fi
+            done
           fi
-          test -x "$provider"
+          test -n "$provider" && test -x "$provider"
           export PODMAN_COMPOSE_PROVIDER="$provider"
           test "$(podman info --format '{{.Host.Security.Rootless}}')" = true
-          printf 'XDG_RUNTIME_DIR=%s\nDBUS_SESSION_BUS_ADDRESS=%s\nPODMAN_COMPOSE_PROVIDER=%s\n' "$XDG_RUNTIME_DIR" "$DBUS_SESSION_BUS_ADDRESS" "$provider" >> "$GITHUB_ENV"
-      - name: Verify selected engine and Compose provider
+          printf 'XDG_RUNTIME_DIR=%s\nDBUS_SESSION_BUS_ADDRESS=%s\nPODMAN_COMPOSE_PROVIDER=%s\n' \
+            "$XDG_RUNTIME_DIR" "$DBUS_SESSION_BUS_ADDRESS" "$provider" >> "$GITHUB_ENV"
+      - name: Verify Rootless Podman and Compose provider
         run: |
-          "$CONTAINER_ENGINE" version
-          "$CONTAINER_ENGINE" info >/dev/null
+          podman version
+          podman info >/dev/null
           make compose-provider
-          "$CONTAINER_ENGINE" compose version
-          if [ "$CONTAINER_ENGINE" = docker ]; then docker buildx version; fi
+          bash deploy/compose-compat.sh podman compose version
           command -v jq curl python3 openssl
       - name: Documented install CHECK/apply, scan/store, AI first-enable and restart
         run: make test-deployment-stack
-      # Paid providers, backup/restore and SELinux acceptance remain separate.
+      - name: Collect sanitized diagnostics on failure
+        if: failure()
+        shell: bash
+        run: CONTAINER_ENGINE=podman bash deploy/collect-diagnostics.sh "" 60

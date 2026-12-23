@@ -7,12 +7,12 @@ import (
 	"slices"
 	"time"
 
-	"github.com/sukanemoero/booeluo/internal/core/airegistry"
-	"github.com/sukanemoero/booeluo/internal/core/content"
-	"github.com/sukanemoero/booeluo/internal/modules/aiwire"
-	"github.com/sukanemoero/booeluo/internal/core/secrets"
-	"github.com/sukanemoero/booeluo/internal/infrastructure/aiendpoint"
-	"github.com/sukanemoero/booeluo/internal/infrastructure/providers"
+	"github.com/sukanemoero/booeluo-backend/internal/core/airegistry"
+	"github.com/sukanemoero/booeluo-backend/internal/core/content"
+	"github.com/sukanemoero/booeluo-backend/internal/modules/aiwire"
+	"github.com/sukanemoero/booeluo-backend/internal/core/secrets"
+	"github.com/sukanemoero/booeluo-backend/internal/infrastructure/aiendpoint"
+	"github.com/sukanemoero/booeluo-backend/internal/infrastructure/providers"
 )
 
 // Tests owns the isolated management test runner, not production jobs.

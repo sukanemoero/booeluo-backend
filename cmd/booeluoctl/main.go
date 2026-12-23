@@ -10,7 +10,7 @@ import (
 	"os"
 	"strconv"
 
-	"github.com/sukanemoero/booeluo/internal/core/rootconfig"
+	"github.com/sukanemoero/booeluo-backend/internal/core/rootconfig"
 )
 
 const usage = "usage: booeluoctl {config|validate|plan} [--config PATH] [--env-file PATH] [--engine ENGINE] [--project NAME] [--state-dir PATH] [--server-host HOST] [--server-port PORT]"

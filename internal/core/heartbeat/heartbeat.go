@@ -24,7 +24,7 @@ import (
 	"regexp"
 	"time"
 
-	"github.com/sukanemoero/booeluo/internal/core/health"
+	"github.com/sukanemoero/booeluo-backend/internal/core/health"
 )
 
 // Roles are the long-running roles that write heartbeats, in display

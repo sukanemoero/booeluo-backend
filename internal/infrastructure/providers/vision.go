@@ -9,8 +9,8 @@ import (
 	"math/big"
 	"slices"
 
-	"github.com/sukanemoero/booeluo/internal/core/contentrating"
-	"github.com/sukanemoero/booeluo/internal/core/provider"
+	"github.com/sukanemoero/booeluo-backend/internal/core/contentrating"
+	"github.com/sukanemoero/booeluo-backend/internal/core/provider"
 )
 
 // VisionPromptID versions the instruction and schema below. A change is a

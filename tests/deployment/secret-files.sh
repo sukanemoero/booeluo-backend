@@ -62,7 +62,7 @@ bash "$SCRIPT" prepare "$D" link >"$TMP/error" 2>&1 && exit 1
 ln "$D/postgres_password" "$D/hardlink"
 bash "$SCRIPT" prepare "$D" postgres_password >"$TMP/error" 2>&1 && exit 1
 grep -q 'multiply-linked' "$TMP/error"
-rm "$D/hardlink"
+rm -f -- "$D/hardlink"
 bash "$SCRIPT" prepare-existing "$D" missing
 bash "$SCRIPT" prepare "$D" missing >"$TMP/error" 2>&1 && exit 1
 [ ! -e "$D/missing" ]

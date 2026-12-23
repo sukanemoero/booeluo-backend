@@ -13,9 +13,9 @@ import (
 	"runtime/debug"
 	"syscall"
 
-	"github.com/sukanemoero/booeluo/internal/core/content"
-	"github.com/sukanemoero/booeluo/internal/core/relationships"
-	"github.com/sukanemoero/booeluo/internal/infrastructure/imaging"
+	"github.com/sukanemoero/booeluo-backend/internal/core/content"
+	"github.com/sukanemoero/booeluo-backend/internal/core/relationships"
+	"github.com/sukanemoero/booeluo-backend/internal/infrastructure/imaging"
 )
 
 // maxRequestHeader bounds the JSON request header.

@@ -5,7 +5,7 @@ import (
 	"net/url"
 	"strings"
 
-	"github.com/sukanemoero/booeluo/internal/core/booru"
+	"github.com/sukanemoero/booeluo-backend/internal/core/booru"
 )
 
 // Error is an adapter error. It wraps exactly one booru.Err* class and,

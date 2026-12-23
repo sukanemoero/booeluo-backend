@@ -1,9 +1,9 @@
 package retrieval
 
 import (
-	"github.com/sukanemoero/booeluo/internal/core/knowledge"
-	"github.com/sukanemoero/booeluo/internal/modules/constraints"
-	"github.com/sukanemoero/booeluo/internal/modules/scoring"
+	"github.com/sukanemoero/booeluo-backend/internal/core/knowledge"
+	"github.com/sukanemoero/booeluo-backend/internal/modules/constraints"
+	"github.com/sukanemoero/booeluo-backend/internal/modules/scoring"
 	"math"
 	"testing"
 )

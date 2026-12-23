@@ -18,10 +18,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/sukanemoero/booeluo/internal/core/booru"
-	"github.com/sukanemoero/booeluo/internal/core/config"
-	"github.com/sukanemoero/booeluo/internal/infrastructure/moebooru"
-	"github.com/sukanemoero/booeluo/internal/infrastructure/moebooru/clienttest"
+	"github.com/sukanemoero/booeluo-backend/internal/core/booru"
+	"github.com/sukanemoero/booeluo-backend/internal/core/config"
+	"github.com/sukanemoero/booeluo-backend/internal/infrastructure/moebooru"
+	"github.com/sukanemoero/booeluo-backend/internal/infrastructure/moebooru/clienttest"
 )
 
 // leakKey is the test API key; no error may ever contain it.

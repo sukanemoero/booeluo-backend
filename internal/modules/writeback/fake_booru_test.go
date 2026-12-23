@@ -7,7 +7,7 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/sukanemoero/booeluo/internal/modules/writeback"
+	"github.com/sukanemoero/booeluo-backend/internal/modules/writeback"
 )
 
 // fakeBooru simulates the Moebooru tag merge

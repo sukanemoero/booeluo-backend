@@ -9,11 +9,11 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
-	coreattr "github.com/sukanemoero/booeluo/internal/core/attributes"
-	"github.com/sukanemoero/booeluo/internal/core/booru"
-	corecontent "github.com/sukanemoero/booeluo/internal/core/content"
-	"github.com/sukanemoero/booeluo/internal/core/evidence"
-	"github.com/sukanemoero/booeluo/internal/core/jobs"
+	coreattr "github.com/sukanemoero/booeluo-backend/internal/core/attributes"
+	"github.com/sukanemoero/booeluo-backend/internal/core/booru"
+	corecontent "github.com/sukanemoero/booeluo-backend/internal/core/content"
+	"github.com/sukanemoero/booeluo-backend/internal/core/evidence"
+	"github.com/sukanemoero/booeluo-backend/internal/core/jobs"
 )
 
 // AttributesStore persists objective image attributes, their

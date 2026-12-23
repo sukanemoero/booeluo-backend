@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/sukanemoero/booeluo/internal/infrastructure/artifactfs"
+	"github.com/sukanemoero/booeluo-backend/internal/infrastructure/artifactfs"
 )
 
 func TestPutReadIdempotentAndContained(t *testing.T) {

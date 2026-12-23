@@ -6,16 +6,16 @@ import (
 	"log/slog"
 	"slices"
 
-	"github.com/sukanemoero/booeluo/internal/infrastructure/derivatives"
+	"github.com/sukanemoero/booeluo-backend/internal/infrastructure/derivatives"
 
 	"github.com/jackc/pgx/v5/pgxpool"
-	"github.com/sukanemoero/booeluo/internal/core/jobs"
-	"github.com/sukanemoero/booeluo/internal/infrastructure/budget"
-	"github.com/sukanemoero/booeluo/internal/infrastructure/natsjs"
-	"github.com/sukanemoero/booeluo/internal/infrastructure/postgres"
-	"github.com/sukanemoero/booeluo/internal/modules/aiwire"
-	"github.com/sukanemoero/booeluo/internal/modules/embedding"
-	"github.com/sukanemoero/booeluo/internal/runtime/worker"
+	"github.com/sukanemoero/booeluo-backend/internal/core/jobs"
+	"github.com/sukanemoero/booeluo-backend/internal/infrastructure/budget"
+	"github.com/sukanemoero/booeluo-backend/internal/infrastructure/natsjs"
+	"github.com/sukanemoero/booeluo-backend/internal/infrastructure/postgres"
+	"github.com/sukanemoero/booeluo-backend/internal/modules/aiwire"
+	"github.com/sukanemoero/booeluo-backend/internal/modules/embedding"
+	"github.com/sukanemoero/booeluo-backend/internal/runtime/worker"
 )
 
 type representationRuntime struct {

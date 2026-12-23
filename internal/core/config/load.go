@@ -12,7 +12,7 @@ import (
 
 	"go.yaml.in/yaml/v3"
 
-	"github.com/sukanemoero/booeluo/internal/core/secrets"
+	"github.com/sukanemoero/booeluo-backend/internal/core/secrets"
 )
 
 // EnvPrefix is the prefix of every environment variable read by Load.
@@ -326,8 +326,11 @@ func applyEnv(cfg *Config, lookup func(string) (string, bool)) error {
 		{"WORKER_STAGING_ROOT", str(&cfg.Worker.StagingRoot)},
 		{"WORKER_MAX_INPUT_BYTES", integer64(&cfg.Worker.MaxInputBytes)},
 		{"API_LISTEN_ADDRESS", str(&cfg.API.ListenAddress)},
+		{"API_RATE_LIMIT_RPM", integer(&cfg.API.RateLimitRPM)},
 		{"API_TLS_CERT_FILE", str(&cfg.API.TLS.CertFile)},
 		{"API_TLS_KEY_FILE", str(&cfg.API.TLS.KeyFile)},
+		{"API_TLS_CLIENT_CA_FILE", str(&cfg.API.TLS.ClientCAFile)},
+		{"API_TLS_REQUIRE_CLIENT_CERT", boolean(&cfg.API.TLS.RequireClientCert)},
 		{"API_TLS_DIR", str(&cfg.API.TLS.Dir)},
 		{"API_MAX_BODY_BYTES", integer64(&cfg.API.MaxBodyBytes)},
 		{"API_READ_HEADER_TIMEOUT", duration(&cfg.API.ReadHeaderTimeout)},
@@ -383,6 +386,7 @@ func applyEnv(cfg *Config, lookup func(string) (string, bool)) error {
 	// BOOELUO_API_UPLOADS_DEFAULT_PLAN, _CLEANUP_RELEASE_TRANSFORMED
 	// (config_api.go).
 	bindings = append(bindings, uploadsStorageEnv(&cfg.API.Uploads)...)
+	bindings = append(bindings, federationEnv(&cfg.Federation)...)
 	bindings = append(bindings, envBinding{"API_METADATA_STALE_AFTER", duration(&cfg.API.MetadataStaleAfter)},
 		envBinding{"API_METADATA_REFRESH_MIN_INTERVAL", duration(&cfg.API.MetadataRefreshMinInterval)})
 	// Token file of each principal declared in the file (the principal
@@ -453,6 +457,7 @@ func explicitPostgres(raw []byte, lookup func(string) (string, bool)) (postgresE
 		Ingestion   module         `yaml:"ingestion"`
 		Metadata    module         `yaml:"metadata"`
 		Attributes  module         `yaml:"attributes"`
+		Vision      module         `yaml:"vision"`
 		Booru       module         `yaml:"booru"`
 	}
 	if err := yaml.Unmarshal(raw, &probe); err != nil {
@@ -482,6 +487,7 @@ func explicitPostgres(raw []byte, lookup func(string) (string, bool)) (postgresE
 			"ingestion.postgres":  keys(probe.Ingestion.Postgres),
 			"metadata.postgres":   keys(probe.Metadata.Postgres),
 			"attributes.postgres": keys(probe.Attributes.Postgres),
+			"vision.postgres":     keys(probe.Vision.Postgres),
 			booruPostgresPath:     keys(probe.Booru.Postgres),
 		},
 	}, nil

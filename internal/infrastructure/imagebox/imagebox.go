@@ -36,10 +36,10 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/sukanemoero/booeluo/internal/core/attributes"
-	"github.com/sukanemoero/booeluo/internal/core/content"
-	"github.com/sukanemoero/booeluo/internal/core/relationships"
-	"github.com/sukanemoero/booeluo/internal/infrastructure/imaging"
+	"github.com/sukanemoero/booeluo-backend/internal/core/attributes"
+	"github.com/sukanemoero/booeluo-backend/internal/core/content"
+	"github.com/sukanemoero/booeluo-backend/internal/core/relationships"
+	"github.com/sukanemoero/booeluo-backend/internal/infrastructure/imaging"
 )
 
 // childEnv marks a child process; its value is the protocol version.

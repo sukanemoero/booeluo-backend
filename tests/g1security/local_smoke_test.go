@@ -7,9 +7,9 @@ import (
 	"sort"
 	"testing"
 
-	"github.com/sukanemoero/booeluo/internal/infrastructure/imagebox"
-	"github.com/sukanemoero/booeluo/internal/infrastructure/imaging"
-	"github.com/sukanemoero/booeluo/internal/modules/attributes"
+	"github.com/sukanemoero/booeluo-backend/internal/infrastructure/imagebox"
+	"github.com/sukanemoero/booeluo-backend/internal/infrastructure/imaging"
+	"github.com/sukanemoero/booeluo-backend/internal/modules/attributes"
 )
 
 // TestLocalAttributeSmoke measures every image in G1_LOCAL_PICTURES_DIR

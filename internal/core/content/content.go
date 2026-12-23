@@ -30,7 +30,7 @@ import (
 	"fmt"
 	"regexp"
 
-	"github.com/sukanemoero/booeluo/internal/core/jobs"
+	"github.com/sukanemoero/booeluo-backend/internal/core/jobs"
 )
 
 // RevisionRef identifies the verified stored bytes of one asset revision.

@@ -10,9 +10,9 @@ import (
 	"regexp"
 	"time"
 
-	"github.com/sukanemoero/booeluo/internal/core/airegistry"
-	"github.com/sukanemoero/booeluo/internal/core/secrets"
-	"github.com/sukanemoero/booeluo/internal/infrastructure/aiendpoint"
+	"github.com/sukanemoero/booeluo-backend/internal/core/airegistry"
+	"github.com/sukanemoero/booeluo-backend/internal/core/secrets"
+	"github.com/sukanemoero/booeluo-backend/internal/infrastructure/aiendpoint"
 )
 
 var ErrManagedDispatch = errors.New("managed_provider_dispatch_blocked")

@@ -22,7 +22,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/sukanemoero/booeluo/internal/core/booru"
+	"github.com/sukanemoero/booeluo-backend/internal/core/booru"
 )
 
 // Harness describes the client under test.

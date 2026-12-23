@@ -448,10 +448,13 @@ func TestMakeAITargets(t *testing.T) {
 	if err := os.Mkdir(secrets, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	for _, f := range []string{"postgres_password", "postgres_migrator_password", "postgres_app_password", "nats_password", "api_admin_token", "api_client_token", "moebooru_service_api_key"} {
+	for _, f := range []string{"postgres_password", "postgres_migrator_password", "postgres_app_password", "nats_jetstream_key", "api_admin_token", "api_client_token", "moebooru_service_api_key"} {
 		if err := os.WriteFile(filepath.Join(secrets, f), []byte("test-only\n"), 0o644); err != nil {
 			t.Fatal(err)
 		}
+	}
+	if out, err := exec.Command("bash", filepath.Join(e.root, "deploy", "nats-pki.sh"), "init", secrets).CombinedOutput(); err != nil {
+		t.Fatalf("nats-pki init: %v\n%s", err, out)
 	}
 	full := map[string]string{"BOOELUO_AI_ENABLED": "true", "BOOELUO_AI_CONFIG_FILE": file, "BOOELUO_SECRETS_DIR": secrets}
 	if out, code := e.aiMake("", full, "ai-check"); code != 0 {
@@ -478,7 +481,10 @@ func TestAIPreflight(t *testing.T) {
 	file := filepath.Join(e.dir, "providers.yaml")
 	base := map[string]string{"BOOELUO_AI_ENABLED": "true", "BOOELUO_AI_CONFIG_FILE": file, "PROCESSING_DB_PREFLIGHT": "0"}
 	// Infrastructure credentials are now an explicit bootstrap/restore input.
-	writeSecrets(t, e.secrets, "postgres_password", "postgres_migrator_password", "postgres_app_password", "nats_password")
+	writeSecrets(t, e.secrets, "postgres_password", "postgres_migrator_password", "postgres_app_password", "nats_jetstream_key")
+	if out, err := exec.Command("bash", filepath.Join(e.root, "deploy", "nats-pki.sh"), "init", e.secrets).CombinedOutput(); err != nil {
+		t.Fatalf("nats-pki init: %v\n%s", err, out)
+	}
 	with := func(kv ...string) map[string]string {
 		m := map[string]string{}
 		for k, v := range base {

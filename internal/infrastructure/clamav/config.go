@@ -1,6 +1,6 @@
 package clamav
 
-import "github.com/sukanemoero/booeluo/internal/core/config"
+import "github.com/sukanemoero/booeluo-backend/internal/core/config"
 
 // OptionsFromConfig maps security.clamav.
 func OptionsFromConfig(s config.SecurityConfig) Options {

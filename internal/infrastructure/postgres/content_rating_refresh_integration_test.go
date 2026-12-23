@@ -4,7 +4,7 @@ import (
 	"errors"
 	"testing"
 
-	"github.com/sukanemoero/booeluo/internal/core/jobs"
+	"github.com/sukanemoero/booeluo-backend/internal/core/jobs"
 )
 
 // No external provider calls: exercise real admission, plan pinning,

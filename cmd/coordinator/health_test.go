@@ -10,9 +10,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/sukanemoero/booeluo/internal/core/config"
-	corehealth "github.com/sukanemoero/booeluo/internal/core/health"
-	"github.com/sukanemoero/booeluo/internal/runtime/health"
+	"github.com/sukanemoero/booeluo-backend/internal/core/config"
+	corehealth "github.com/sukanemoero/booeluo-backend/internal/core/health"
+	"github.com/sukanemoero/booeluo-backend/internal/runtime/health"
 )
 
 // The -healthcheck flag probes the configured loopback readiness listener:

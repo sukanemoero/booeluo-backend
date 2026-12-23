@@ -13,7 +13,7 @@ import (
 	"testing"
 	"time"
 
-	corehealth "github.com/sukanemoero/booeluo/internal/core/health"
+	corehealth "github.com/sukanemoero/booeluo-backend/internal/core/health"
 )
 
 func TestValidateLoopbackAddress(t *testing.T) {

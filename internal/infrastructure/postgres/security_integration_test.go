@@ -6,9 +6,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/sukanemoero/booeluo/internal/core/jobs"
-	"github.com/sukanemoero/booeluo/internal/core/malware"
-	"github.com/sukanemoero/booeluo/internal/core/uploadsec"
+	"github.com/sukanemoero/booeluo-backend/internal/core/jobs"
+	"github.com/sukanemoero/booeluo-backend/internal/core/malware"
+	"github.com/sukanemoero/booeluo-backend/internal/core/uploadsec"
 )
 
 func passedVerdict(j jobs.Job, data string) uploadsec.Verdict {

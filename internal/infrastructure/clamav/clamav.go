@@ -25,7 +25,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/sukanemoero/booeluo/internal/core/malware"
+	"github.com/sukanemoero/booeluo-backend/internal/core/malware"
 )
 
 // Options configures a Client.

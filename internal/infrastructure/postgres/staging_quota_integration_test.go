@@ -7,9 +7,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/sukanemoero/booeluo/internal/core/jobs"
-	"github.com/sukanemoero/booeluo/internal/core/metadata"
-	"github.com/sukanemoero/booeluo/internal/core/storage"
+	"github.com/sukanemoero/booeluo-backend/internal/core/jobs"
+	"github.com/sukanemoero/booeluo-backend/internal/core/metadata"
+	"github.com/sukanemoero/booeluo-backend/internal/core/storage"
 )
 
 // failUpload ends the ingestion step of a storage job as failed after set

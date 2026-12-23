@@ -17,7 +17,7 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/sukanemoero/booeluo/internal/infrastructure/budget"
+	"github.com/sukanemoero/booeluo-backend/internal/infrastructure/budget"
 )
 
 func pngFile(t *testing.T, dir string, w, h int) string {

@@ -6,7 +6,7 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/sukanemoero/booeluo/internal/core/provider"
+	"github.com/sukanemoero/booeluo-backend/internal/core/provider"
 )
 
 func visionSubjectRepairFixture() provider.SubjectAnalysis {

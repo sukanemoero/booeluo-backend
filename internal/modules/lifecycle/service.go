@@ -11,7 +11,7 @@ import (
 	"log/slog"
 	"time"
 
-	"github.com/sukanemoero/booeluo/internal/core/booru"
+	"github.com/sukanemoero/booeluo-backend/internal/core/booru"
 )
 
 // Options configures the watchdog.

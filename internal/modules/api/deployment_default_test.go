@@ -3,8 +3,8 @@ package api
 import (
 	"testing"
 
-	"github.com/sukanemoero/booeluo/internal/core/jobs"
-	"github.com/sukanemoero/booeluo/internal/core/views"
+	"github.com/sukanemoero/booeluo-backend/internal/core/jobs"
+	"github.com/sukanemoero/booeluo-backend/internal/core/views"
 )
 
 func TestDefaultUploadPlanPrefersAvailableFineGrained(t *testing.T) {

@@ -47,8 +47,8 @@ import (
 	"sync"
 	"syscall"
 
-	"github.com/sukanemoero/booeluo/internal/core/jobs"
-	"github.com/sukanemoero/booeluo/internal/core/staged"
+	"github.com/sukanemoero/booeluo-backend/internal/core/jobs"
+	"github.com/sukanemoero/booeluo-backend/internal/core/staged"
 )
 
 // TmpDir is the directory of uploads in progress, relative to the root.

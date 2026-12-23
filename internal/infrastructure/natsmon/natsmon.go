@@ -17,7 +17,7 @@ import (
 	"net/url"
 	"time"
 
-	"github.com/sukanemoero/booeluo/internal/modules/api"
+	"github.com/sukanemoero/booeluo-backend/internal/modules/api"
 )
 
 // Limits of one read.

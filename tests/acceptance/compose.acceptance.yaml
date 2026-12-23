@@ -15,8 +15,42 @@ secrets:
     file: ${BOOELUO_ACC_SECRETS_DIR:?run through tests/acceptance/stack.sh}/postgres_migrator_password
   postgres_app_password:
     file: ${BOOELUO_ACC_SECRETS_DIR:?run through tests/acceptance/stack.sh}/postgres_app_password
-  nats_password:
-    file: ${BOOELUO_ACC_SECRETS_DIR:?run through tests/acceptance/stack.sh}/nats_password
+  nats_jetstream_key:
+    file: ${BOOELUO_ACC_SECRETS_DIR:?run through tests/acceptance/stack.sh}/nats_jetstream_key
+  nats_ca_crt:
+    file: ${BOOELUO_ACC_SECRETS_DIR:?run through tests/acceptance/stack.sh}/nats/ca.crt
+  nats_server_crt:
+    file: ${BOOELUO_ACC_SECRETS_DIR:?run through tests/acceptance/stack.sh}/nats/server.crt
+  nats_server_key:
+    file: ${BOOELUO_ACC_SECRETS_DIR:?run through tests/acceptance/stack.sh}/nats/server.key
+  nats_provision_crt:
+    file: ${BOOELUO_ACC_SECRETS_DIR:?run through tests/acceptance/stack.sh}/nats/provision.crt
+  nats_provision_key:
+    file: ${BOOELUO_ACC_SECRETS_DIR:?run through tests/acceptance/stack.sh}/nats/provision.key
+  nats_outbox_crt:
+    file: ${BOOELUO_ACC_SECRETS_DIR:?run through tests/acceptance/stack.sh}/nats/outbox.crt
+  nats_outbox_key:
+    file: ${BOOELUO_ACC_SECRETS_DIR:?run through tests/acceptance/stack.sh}/nats/outbox.key
+  nats_worker_embedding_crt:
+    file: ${BOOELUO_ACC_SECRETS_DIR:?run through tests/acceptance/stack.sh}/nats/worker-embedding.crt
+  nats_worker_embedding_key:
+    file: ${BOOELUO_ACC_SECRETS_DIR:?run through tests/acceptance/stack.sh}/nats/worker-embedding.key
+  nats_worker_ingestion_crt:
+    file: ${BOOELUO_ACC_SECRETS_DIR:?run through tests/acceptance/stack.sh}/nats/worker-ingestion.crt
+  nats_worker_ingestion_key:
+    file: ${BOOELUO_ACC_SECRETS_DIR:?run through tests/acceptance/stack.sh}/nats/worker-ingestion.key
+  nats_worker_metadata_crt:
+    file: ${BOOELUO_ACC_SECRETS_DIR:?run through tests/acceptance/stack.sh}/nats/worker-metadata.crt
+  nats_worker_metadata_key:
+    file: ${BOOELUO_ACC_SECRETS_DIR:?run through tests/acceptance/stack.sh}/nats/worker-metadata.key
+  nats_worker_attributes_crt:
+    file: ${BOOELUO_ACC_SECRETS_DIR:?run through tests/acceptance/stack.sh}/nats/worker-attributes.crt
+  nats_worker_attributes_key:
+    file: ${BOOELUO_ACC_SECRETS_DIR:?run through tests/acceptance/stack.sh}/nats/worker-attributes.key
+  nats_worker_vision_crt:
+    file: ${BOOELUO_ACC_SECRETS_DIR:?run through tests/acceptance/stack.sh}/nats/worker-vision.crt
+  nats_worker_vision_key:
+    file: ${BOOELUO_ACC_SECRETS_DIR:?run through tests/acceptance/stack.sh}/nats/worker-vision.key
   api_admin_token:
     file: ${BOOELUO_ACC_SECRETS_DIR:?run through tests/acceptance/stack.sh}/api_admin_token
   api_client_token:

@@ -26,7 +26,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
-	"github.com/sukanemoero/booeluo/internal/core/uploadsec"
+	"github.com/sukanemoero/booeluo-backend/internal/core/uploadsec"
 	"io"
 	"log/slog"
 	"net"
@@ -37,12 +37,16 @@ import (
 	"sync"
 	"time"
 
-	"github.com/sukanemoero/booeluo/internal/core/airegistry"
-	"github.com/sukanemoero/booeluo/internal/core/booru"
-	"github.com/sukanemoero/booeluo/internal/core/events"
-	"github.com/sukanemoero/booeluo/internal/core/health"
-	"github.com/sukanemoero/booeluo/internal/core/heartbeat"
-	"github.com/sukanemoero/booeluo/internal/core/jobs"
+	"github.com/sukanemoero/booeluo-backend/internal/core/airegistry"
+	"github.com/sukanemoero/booeluo-backend/internal/core/booru"
+	"github.com/sukanemoero/booeluo-backend/internal/core/events"
+	"github.com/sukanemoero/booeluo-backend/internal/core/federation"
+	"github.com/sukanemoero/booeluo-backend/internal/core/health"
+	"github.com/sukanemoero/booeluo-backend/internal/core/heartbeat"
+	"github.com/sukanemoero/booeluo-backend/internal/core/jobs"
+	"github.com/sukanemoero/booeluo-backend/internal/core/secrets"
+	"github.com/sukanemoero/booeluo-backend/internal/infrastructure/coreclient"
+	"github.com/sukanemoero/booeluo-backend/internal/modules/execution"
 )
 
 // ScopeCreateJob is the idempotency scope of POST /v1/jobs. Idempotency keys
@@ -163,6 +167,28 @@ type Stores struct {
 	AICredentials airegistry.CredentialManager
 	AITests airegistry.TestStore
 	AIConfigurations airegistry.ConfigurationManager
+	// CoreSnapshots serves GET /v1/jobs/{id}/execution-snapshot (R3).
+	CoreSnapshots federation.SnapshotStore
+	// ExecutionCoordinator coordinates Security delegation, Core single-use
+	// execution-snapshot redemption, 409 non-receipt reconciliation, and
+	// OpenBao credential resolution when federation is enabled.
+	ExecutionCoordinator ExecutionCoordinator
+	// CoreMedia forwards Core v1.2 media ingestion / original read / additive
+	// tag writeback when Core v1.2 federation mode is enabled.
+	CoreMedia CoreMediaClient
+}
+
+// ExecutionCoordinator is the narrow coordinator interface wired by cmd/api.
+type ExecutionCoordinator interface {
+	AcquireSnapshot(ctx context.Context, req execution.AcquireRequest) (federation.StoredSnapshot, error)
+	ResolveCredentials(ctx context.Context, snap federation.StoredSnapshot, versionPins map[string]int) (map[string]federation.SecretMaterial, error)
+}
+
+// CoreMediaClient is the narrow Core v1.2 media/writeback interface wired by cmd/api.
+type CoreMediaClient interface {
+	OpenOriginal(ctx context.Context, postID int64, bearerToken secrets.Secret, maxBytes int64) (coreclient.OriginalMedia, error)
+	WriteTagsAdditive(ctx context.Context, postID int64, bearerToken secrets.Secret, body coreclient.AdditiveTagRequest) (coreclient.AdditiveTagResponse, error)
+	SubmitIngestion(ctx context.Context, bearerToken secrets.Secret, idempotencyKey, filename string, fileBytes []byte, tags, rating string) (coreclient.IngestionResponse, error)
 }
 
 // PrincipalConfig declares one API caller.
@@ -196,7 +222,17 @@ type SSEOptions struct {
 
 // Options configures the module.
 type Options struct {
-	Principals     []PrincipalConfig
+	// RateLimitRPM bounds process-local HTTP admission per principal and route
+	// class (API, media, stream); zero disables admission throttling. This is
+	// strictly process-local and not a global distributed limit.
+	RateLimitRPM int
+	// AuthMode selects standalone static tokens vs integrated Security OIDC.
+	// In integrated mode static bearer principals and legacy sessions are forbidden.
+	AuthMode      federation.AuthMode
+	TokenVerifier federation.TokenVerifier
+	AdminScopes   []string
+	PeerReadiness PeerReadinessProbes
+	Principals    []PrincipalConfig
 	MaxBodyBytes   int64
 	RequestTimeout time.Duration
 	// WriteTimeout bounds each write of an event stream (the server-wide
@@ -265,9 +301,27 @@ type Options struct {
 // Validate checks the options.
 func (o Options) Validate() error {
 	var errs []error
+	if o.RateLimitRPM < 0 || o.RateLimitRPM > 600000 {
+		errs = append(errs, errors.New("api: rate_limit_rpm must be between 0 and 600000"))
+	}
 	add := func(format string, args ...any) { errs = append(errs, fmt.Errorf(format, args...)) }
-	if len(o.Principals) == 0 {
-		add("api: at least one principal is required")
+	switch o.AuthMode {
+	case "", federation.AuthModeStandalone:
+		if len(o.Principals) == 0 {
+			add("api: at least one principal is required")
+		}
+	case federation.AuthModeIntegrated:
+		if o.TokenVerifier == nil {
+			add("api: integrated auth mode requires TokenVerifier")
+		}
+		if len(o.Principals) > 0 {
+			add("api: integrated auth mode forbids static principals (no static admin bearer fallback)")
+		}
+		if o.Session.Enabled {
+			add("api: integrated auth mode forbids legacy static-token browser sessions")
+		}
+	default:
+		add("api: unknown auth mode %q", o.AuthMode)
 	}
 	for _, id := range []string{o.SemanticBindings.Vision, o.SemanticBindings.Embedding, o.SemanticBindings.Detect, o.SemanticBindings.Compare, o.SemanticBindings.Semantic, o.SemanticBindings.Affective} {
 		if id != "" && !jobs.ValidProfileID(id) {
@@ -324,12 +378,13 @@ var principalNameRe = regexp.MustCompile(`^[a-z][a-z0-9_]{0,31}$`)
 
 // Server is the API module. It is safe for concurrent use.
 type Server struct {
-	st      Stores
-	opts    Options
-	log     *slog.Logger
-	auth    *authenticator
-	metrics *metrics
-	handler http.Handler
+	st        Stores
+	opts      Options
+	log       *slog.Logger
+	auth      *authenticator
+	metrics   *metrics
+	handler   http.Handler
+	admission *admissionLimiter
 
 	sseMu     sync.Mutex
 	sseActive int
@@ -384,6 +439,7 @@ func New(st Stores, opts Options) (*Server, error) {
 	if opts.UI != nil {
 		s.ui = &staticUI{root: opts.UI}
 	}
+	s.admission = newAdmissionLimiter(opts.RateLimitRPM, opts.Principals, opts.Now())
 	s.handler = s.outer(s.routes())
 	return s, nil
 }
@@ -562,12 +618,18 @@ func (s *Server) wrap(rt routeSpec) http.Handler {
 			var aerr *apiError
 			p, aerr = s.authorize(r, rt.auth)
 			if aerr != nil {
+				if aerr == errUnauthorized && !s.admit(rec, r, rt, nil) {
+					return
+				}
 				if aerr == errUnauthorized {
 					w.Header().Set("WWW-Authenticate", `Bearer realm="booeluo"`)
 				}
 				s.writeError(rec, r, aerr)
 				return
 			}
+		}
+		if !s.admit(rec, r, rt, p) {
+			return
 		}
 		if !rt.stream && !selfTimed[rt.method+" "+rt.pattern] {
 			ctx, cancel := context.WithTimeout(r.Context(), s.opts.RequestTimeout)

@@ -11,8 +11,8 @@ import (
 	"testing"
 	"time"
 
-	corehealth "github.com/sukanemoero/booeluo/internal/core/health"
-	"github.com/sukanemoero/booeluo/internal/core/heartbeat"
+	corehealth "github.com/sukanemoero/booeluo-backend/internal/core/health"
+	"github.com/sukanemoero/booeluo-backend/internal/core/heartbeat"
 )
 
 const testID = "00000000-0000-4000-8000-000000000001"

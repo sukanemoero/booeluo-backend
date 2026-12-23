@@ -23,19 +23,19 @@ import (
 
 	"github.com/nats-io/nats.go/jetstream"
 
-	"github.com/sukanemoero/booeluo/internal/core/config"
-	"github.com/sukanemoero/booeluo/internal/core/jobs"
-	"github.com/sukanemoero/booeluo/internal/core/media"
-	"github.com/sukanemoero/booeluo/internal/infrastructure/fixturefs"
-	"github.com/sukanemoero/booeluo/internal/infrastructure/natsjs"
-	"github.com/sukanemoero/booeluo/internal/infrastructure/postgres"
-	"github.com/sukanemoero/booeluo/internal/infrastructure/staging"
-	"github.com/sukanemoero/booeluo/internal/modules/api"
-	"github.com/sukanemoero/booeluo/internal/modules/coordinator"
-	"github.com/sukanemoero/booeluo/internal/modules/embedding"
-	"github.com/sukanemoero/booeluo/internal/modules/embedding/mock"
-	"github.com/sukanemoero/booeluo/internal/modules/outbox"
-	"github.com/sukanemoero/booeluo/internal/runtime/worker"
+	"github.com/sukanemoero/booeluo-backend/internal/core/config"
+	"github.com/sukanemoero/booeluo-backend/internal/core/jobs"
+	"github.com/sukanemoero/booeluo-backend/internal/core/media"
+	"github.com/sukanemoero/booeluo-backend/internal/infrastructure/fixturefs"
+	"github.com/sukanemoero/booeluo-backend/internal/infrastructure/natsjs"
+	"github.com/sukanemoero/booeluo-backend/internal/infrastructure/postgres"
+	"github.com/sukanemoero/booeluo-backend/internal/infrastructure/staging"
+	"github.com/sukanemoero/booeluo-backend/internal/modules/api"
+	"github.com/sukanemoero/booeluo-backend/internal/modules/coordinator"
+	"github.com/sukanemoero/booeluo-backend/internal/modules/embedding"
+	"github.com/sukanemoero/booeluo-backend/internal/modules/embedding/mock"
+	"github.com/sukanemoero/booeluo-backend/internal/modules/outbox"
+	"github.com/sukanemoero/booeluo-backend/internal/runtime/worker"
 )
 
 func TestE2EFixtureJobOverHTTP(t *testing.T) {

@@ -15,13 +15,13 @@ import (
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
-	"github.com/sukanemoero/booeluo/internal/core/config"
-	"github.com/sukanemoero/booeluo/internal/infrastructure/postgres"
-	"github.com/sukanemoero/booeluo/internal/infrastructure/providers"
-	"github.com/sukanemoero/booeluo/internal/modules/aiwire"
-	"github.com/sukanemoero/booeluo/internal/modules/graph"
-	"github.com/sukanemoero/booeluo/internal/modules/knowledgesvc"
-	"github.com/sukanemoero/booeluo/internal/modules/semantic"
+	"github.com/sukanemoero/booeluo-backend/internal/core/config"
+	"github.com/sukanemoero/booeluo-backend/internal/infrastructure/postgres"
+	"github.com/sukanemoero/booeluo-backend/internal/infrastructure/providers"
+	"github.com/sukanemoero/booeluo-backend/internal/modules/aiwire"
+	"github.com/sukanemoero/booeluo-backend/internal/modules/graph"
+	"github.com/sukanemoero/booeluo-backend/internal/modules/knowledgesvc"
+	"github.com/sukanemoero/booeluo-backend/internal/modules/semantic"
 )
 
 func knowledgeService(ctx context.Context, cfg *config.Config, pool *pgxpool.Pool, log *slog.Logger, managed ...*aiwire.ManagedRuntime) (*knowledgesvc.Facade, error) {

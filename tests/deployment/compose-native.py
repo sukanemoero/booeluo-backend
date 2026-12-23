@@ -137,6 +137,33 @@ esac
             self.assertNotIn("BOOELUO_POSTGRES_USER", source["services"]["api"]["environment"])
             self.assertIn("BOOELUO_POSTGRES_USER", source["services"]["worker-ingestion"]["environment"])
 
+    def test_override_example_overlay_null_to_scalar(self):
+        base = ROOT / "deploy/compose.yaml"
+        overlay = ROOT / "deploy/compose.override.example.yaml"
+        before = base.read_bytes()
+        source = native.yaml.safe_load(before)
+        self.assertIsNone(source["services"]["migrate"]["environment"]["BOOELUO_POSTGRES_CNPG_SECRET_DIR"])
+        with native.compatible_files([str(base), str(overlay)]) as files:
+            copy = Path(files[0])
+            self.assertNotEqual(copy, base)
+            rendered_base = native.yaml.safe_load(copy.read_text())
+            for svc in ("migrate", "api", "coordinator", "outbox", "worker-embedding",
+                        "worker-ingestion", "worker-metadata", "worker-attributes", "worker-vision"):
+                self.assertNotIn("BOOELUO_POSTGRES_CNPG_SECRET_DIR",
+                                 rendered_base["services"][svc]["environment"])
+            self.assertEqual(base.read_bytes(), before)
+        self.assertFalse(copy.exists())
+
+    def test_isolated_acceptance_overlay_with_reset_tags(self):
+        base = ROOT / "deploy/compose.yaml"
+        acc = ROOT / "tests/acceptance/compose.acceptance.yaml"
+        iso = ROOT / "tests/acceptance/compose.isolated.yaml"
+        with native.compatible_files([str(base), str(acc), str(iso)]) as files:
+            rendered_base = native.yaml.safe_load(Path(files[0]).read_text())
+            self.assertNotIn("BOOELUO_POSTGRES_HOST", rendered_base["services"]["api"]["environment"])
+            self.assertNotIn("BOOELUO_NATS_URL", rendered_base["services"]["outbox"]["environment"])
+            self.assertEqual(files[2], str(iso))
+
     def test_rendered_bare_environment_uses_effective_dotenv_and_shell(self):
         m = native.normalize_model({"services": {"api": {
             "environment": {"BOOELUO_POSTGRES_HOST": None, "OVERRIDE": "explicit",
@@ -197,6 +224,14 @@ esac
         with patch.object(a, "selected", return_value=[record("postgres", "running", "starting")]):
             with self.assertRaisesRegex(native.Refusal, "timeout"):
                 a.wait("postgres", 0, "service_healthy")
+        with patch.object(a, "selected", return_value=[record("postgres", "running", "unhealthy")]):
+            with self.assertRaisesRegex(native.Refusal, "unhealthy"):
+                a.wait("postgres", 1e12, "service_healthy")
+        restarting = record("postgres", "restarting")
+        restarting["RestartCount"] = 5
+        with patch.object(a, "selected", return_value=[restarting]):
+            with self.assertRaisesRegex(native.Refusal, "restart loop"):
+                a.wait("postgres", 1e12, "service_healthy")
         with self.assertRaisesRegex(native.Refusal, "another Compose provider"):
             a.native_only([record("api", "running", native_label=False)])
 

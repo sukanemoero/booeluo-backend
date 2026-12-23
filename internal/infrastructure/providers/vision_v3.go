@@ -7,7 +7,7 @@ import (
 	"io"
 	"strings"
 
-	"github.com/sukanemoero/booeluo/internal/core/provider"
+	"github.com/sukanemoero/booeluo-backend/internal/core/provider"
 )
 
 const (

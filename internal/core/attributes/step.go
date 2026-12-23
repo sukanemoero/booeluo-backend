@@ -6,10 +6,10 @@ import (
 	"context"
 	"errors"
 
-	"github.com/sukanemoero/booeluo/internal/core/booru"
-	"github.com/sukanemoero/booeluo/internal/core/content"
-	"github.com/sukanemoero/booeluo/internal/core/relationships"
-	"github.com/sukanemoero/booeluo/internal/core/jobs"
+	"github.com/sukanemoero/booeluo-backend/internal/core/booru"
+	"github.com/sukanemoero/booeluo-backend/internal/core/content"
+	"github.com/sukanemoero/booeluo-backend/internal/core/relationships"
+	"github.com/sukanemoero/booeluo-backend/internal/core/jobs"
 )
 
 // Target is the verified stored binding of an attributes attempt.

@@ -12,8 +12,8 @@ import (
 	"slices"
 	"time"
 
-	"github.com/sukanemoero/booeluo/internal/core/staged"
-	"github.com/sukanemoero/booeluo/internal/core/views"
+	"github.com/sukanemoero/booeluo-backend/internal/core/staged"
+	"github.com/sukanemoero/booeluo-backend/internal/core/views"
 )
 
 // SystemViewStore reads the PostgreSQL side of the system views
