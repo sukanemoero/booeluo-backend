@@ -83,10 +83,11 @@ contains 'make bootstrap' "$out"
 [[ ! -s "$log" && ! -e "$secrets/postgres_password" ]] || fail 'fresh startup generated a database password or contacted the engine'
 for name in postgres_password postgres_migrator_password postgres_app_password; do put "$name"; done
 expect_failure compose-up
-contains 'nats_password' "$out"
-[[ ! -s "$log" && ! -e "$secrets/nats_password" ]] || fail 'missing broker password was regenerated'
-put nats_password
-before=$(sha256sum "$secrets"/*_password)
+contains 'nats_jetstream_key' "$out"
+[[ ! -s "$log" && ! -e "$secrets/nats_jetstream_key" ]] || fail 'missing broker encryption key was regenerated'
+put nats_jetstream_key
+bash deploy/nats-pki.sh init "$secrets" >/dev/null
+before=$(sha256sum "$secrets"/*_password "$secrets/nats_jetstream_key")
 
 # No unrecorded, stopped local database is initialized by compose-up.
 FAKE_PG=stopped expect_failure compose-up
@@ -106,7 +107,7 @@ contains 'run --rm --no-deps -T db-provision check' "$log"
 contains 'up -d --build --wait' "$log"
 [[ $(wc -l < "$log") == 4 ]] || fail 'expected ps, read-only role check, semantic stop, then up'
 [[ $(sed -n '1p' "$log") == *' ps --status running -q postgres' && $(sed -n '2p' "$log") == *'db-provision check' && $(sed -n '3p' "$log") == *'stop worker-attributes worker-vision' && $(sed -n '4p' "$log") == *'up -d --build --wait --wait-timeout 300' ]] || fail 'incorrect running-stack start order'
-[[ $(sha256sum "$secrets"/*_password) == "$before" ]] || fail 'existing credential changed'
+[[ $(sha256sum "$secrets"/*_password "$secrets/nats_jetstream_key") == "$before" ]] || fail 'existing credential changed'
 
 # A recorded topology is checked before any new secret or container.
 printf 'profiles=bundled-postgres,bundled-nats\npostgres_instances=1\n' > "$state"
@@ -117,7 +118,7 @@ FAKE_BOOTSTRAP=bad expect_failure -j4 compose-up
 FAKE_PG=stopped expect_success -j4 compose-up
 [[ $(wc -l < "$log") == 6 ]] || fail 'expected topology, ps, postgres up, check, semantic stop, app up'
 [[ $(sed -n '1p' "$log") == 'bootstrap check' && $(sed -n '2p' "$log") == *' ps --status running -q postgres' && $(sed -n '3p' "$log") == *'up -d --wait --wait-timeout 180 postgres' && $(sed -n '4p' "$log") == *'db-provision check' && $(sed -n '5p' "$log") == *'stop worker-attributes worker-vision' && $(sed -n '6p' "$log") == *'up -d --build --wait --wait-timeout 300' ]] || fail 'incorrect recorded-stack restart order'
-[[ $(sha256sum "$secrets"/*_password) == "$before" ]] || fail 'restart changed a credential'
+[[ $(sha256sum "$secrets"/*_password "$secrets/nats_jetstream_key") == "$before" ]] || fail 'restart changed a credential'
 
 # External PostgreSQL does not require or create an administrator password.
 # Only files in this disposable test directory are removed.

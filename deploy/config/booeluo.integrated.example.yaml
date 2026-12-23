@@ -24,10 +24,10 @@ postgres:
 
 nats:
   url: tls://booeluo-backend-nats:4222
-  user: booeluo_processing
-  password_file: /run/secrets/nats_password
   tls:
     ca_file: /run/tls/nats-ca.crt
+    cert_file: /run/tls/nats-client.crt
+    key_file: /run/tls/nats-client.key
 
 api:
   listen_address: 0.0.0.0:8080

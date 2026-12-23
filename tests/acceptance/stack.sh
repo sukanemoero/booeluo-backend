@@ -64,7 +64,7 @@ PG_PORT=${BOOELUO_ACC_PG_PORT:-55450}
 NATS_PORT=${BOOELUO_ACC_NATS_PORT:-54240}
 NATS_MON_PORT=${BOOELUO_ACC_NATS_MON_PORT:-54241}
 ROLES=(api coordinator outbox worker-embedding)
-SECRETS=(postgres_password postgres_migrator_password postgres_app_password nats_password api_admin_token api_client_token moebooru_service_api_key)
+SECRETS=(postgres_password postgres_migrator_password postgres_app_password nats_jetstream_key api_admin_token api_client_token moebooru_service_api_key)
 
 # Drop the caller's BOOELUO_* overrides (pass-through variables of the
 # Compose file), keep only the acceptance settings.
@@ -118,6 +118,7 @@ make_secrets() {
       chmod 644 "$p"
     fi
   done
+  bash "$ROOT/deploy/nats-pki.sh" init "$BOOELUO_ACC_SECRETS_DIR"
 }
 
 healthcheck_roles() {

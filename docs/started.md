@@ -7,7 +7,8 @@
 
 ## 1. Configure
 ```bash
-mkdir -p -m 0700 "$HOME/.config/booeluo-backend" "$XDG_RUNTIME_DIR/booeluo-backend"/{db,nats,secrets,tls}
+mkdir -p -m 0700 "$HOME/.config/booeluo-backend" "$XDG_RUNTIME_DIR/booeluo-backend"
+mkdir -p -m 0755 "$XDG_RUNTIME_DIR/booeluo-backend"/{db,nats,secrets,tls}
 cp deploy/quadlet/backend.env.example "$HOME/.config/booeluo-backend/backend.env"
 cp deploy/config/booeluo.integrated.example.yaml "$HOME/.config/booeluo-backend/booeluo.yaml"
 cp deploy/nats/nats-server.conf "$XDG_RUNTIME_DIR/booeluo-backend/nats/nats-server.conf"
@@ -24,12 +25,13 @@ cp deploy/nats/nats-server.conf "$XDG_RUNTIME_DIR/booeluo-backend/nats/nats-serv
 
 PostgreSQL supports both `sslmode=verify-full` + passwordless client-cert auth (CN mapped via `pg_ident.conf`) and TLS + SCRAM-SHA-256. Every runtime role (including `worker-vision`) supports optional `<module>.postgres` overrides.
 
-## 2. TLS Certificates
-Place cert files (read-only mount, private keys `0600`):
+## 2. TLS Certificates and NATS JetStream Key
+Keep the parent runtime directory mode `0700` and mounted leaf directories `0755` so non-root container users (`999:999` for PostgreSQL, `65532:65532` for NATS and Go roles) can read their mounted files:
 - `tls/ca.crt` — trusted Root CA bundle
 - `tls/server.crt` / `tls/server.key` — API mTLS server cert (SAN: `127.0.0.1`, `localhost`, `backend.local`)
 - `tls/client.crt` / `tls/client.key` — workload mTLS client cert (`URI:spiffe://security.example.internal/workload/backend`)
 - `nats/server.crt` / `nats/server.key` / `nats/ca.crt` — NATS JetStream TLS (`verify_and_map: true`; reload via `nats-server --signal reload=` or `SIGHUP`)
+- `nats/jetstream.key` — persistent AES JetStream encryption key (loaded into `NATS_JETSTREAM_KEY` inside the NATS entrypoint; never rotate without migrating JetStream state)
 
 ## 3. Install & Start
 ```bash

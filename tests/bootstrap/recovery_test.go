@@ -15,7 +15,7 @@ func TestInterruptedBootstrapRecovery(t *testing.T) {
 		t.Fatalf("interrupted bootstrap: exit %d\n%s", code, out)
 	}
 	before := map[string]string{}
-	for _, name := range []string{"postgres_password", "postgres_migrator_password", "postgres_app_password", "nats_password"} {
+	for _, name := range []string{"postgres_password", "postgres_migrator_password", "postgres_app_password", "nats_jetstream_key"} {
 		before[name] = readFile(t, e.secrets+"/"+name)
 	}
 	if strings.Contains(e.engineLog(), "db-provision apply") {

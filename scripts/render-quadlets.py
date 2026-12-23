@@ -91,18 +91,23 @@ Requires={instance}-internal-network.service
 [Container]
 ContainerName={instance}-postgres
 Image={image}
+User=999:999
 Network={instance}-internal.network
 ReadOnly=true
 DropCapability=ALL
-AddCapability=CHOWN DAC_OVERRIDE SETUID SETGID
 NoNewPrivileges=true
 Tmpfs=/tmp:rw,noexec,nosuid,nodev,size=64m
 Tmpfs=/run/postgresql:rw,noexec,nosuid,nodev,size=32m
-Volume={instance}-postgres.volume:/var/lib/postgresql:Z
+Volume={instance}-postgres.volume:/var/lib/postgresql:Z,U
 Volume={runtime_dir}/db:/run/secrets/db:ro,Z
 Environment=POSTGRES_USER=booeluo_processing
 Environment=POSTGRES_DB=booeluo_processing
 Environment=POSTGRES_PASSWORD_FILE=/run/secrets/db/postgres_password
+HealthCmd=pg_isready -h 127.0.0.1 -p 5432 -U booeluo_processing -d booeluo_processing
+HealthInterval=5s
+HealthTimeout=3s
+HealthRetries=12
+HealthStartPeriod=30s
 PodmanArgs=--shm-size=256m --memory=1g --pids-limit=512 --cpus=2.0
 Label=io.booeluo.managed=true
 Label=io.booeluo.service=booeluo-backend
@@ -128,14 +133,21 @@ Requires={instance}-internal-network.service
 [Container]
 ContainerName={instance}-nats
 Image={image}
+User=65532:65532
 Network={instance}-internal.network
 ReadOnly=true
 DropCapability=ALL
 NoNewPrivileges=true
 Tmpfs=/tmp:rw,noexec,nosuid,nodev,size=32m
-Volume={instance}-nats.volume:/data:Z
-Volume={runtime_dir}/nats:/etc/nats:ro,Z
-Exec=-c /etc/nats/nats-server.conf
+Volume={instance}-nats.volume:/data:Z,U
+Volume={runtime_dir}/nats:/run/secrets/nats:ro,Z
+Entrypoint=/bin/sh
+Exec=-ec 'grep -q "[^[:space:]]" /run/secrets/nats/jetstream.key && {{ IFS= read -r NATS_JETSTREAM_KEY < /run/secrets/nats/jetstream.key || true; }} && export NATS_JETSTREAM_KEY && exec nats-server --config /run/secrets/nats/nats-server.conf'
+HealthCmd=wget -q -O /dev/null http://127.0.0.1:8222/healthz?js-enabled-only=true
+HealthInterval=5s
+HealthTimeout=3s
+HealthRetries=12
+HealthStartPeriod=10s
 PodmanArgs=--memory=512m --pids-limit=256 --cpus=1.0
 Label=io.booeluo.managed=true
 Label=io.booeluo.service=booeluo-backend

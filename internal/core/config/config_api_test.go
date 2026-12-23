@@ -301,9 +301,13 @@ func TestComposeConfigUploadWorkerBound(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	a, _ := testPEMs()
 	files := fakeFS{"/etc/booeluo/config.yaml": string(raw),
-		"/run/secrets/postgres_password": "pg-secret", "/run/secrets/nats_password": "nats-secret",
-		"/run/secrets/api_admin_token": testAdminToken, "/run/secrets/api_client_token": testClientToken}
+		"/run/secrets/postgres_password": "pg-secret",
+		"/run/secrets/nats_ca_crt":       a.cert,
+		"/run/secrets/nats_client_crt":   a.cert,
+		"/run/secrets/nats_client_key":   a.key,
+		"/run/secrets/api_admin_token":   testAdminToken, "/run/secrets/api_client_token": testClientToken}
 	load := func(role Role, env fakeEnv) (*Config, error) {
 		return Load(LoadOptions{Role: role, Path: "/etc/booeluo/config.yaml", LookupEnv: env.lookup, ReadFile: files.read})
 	}

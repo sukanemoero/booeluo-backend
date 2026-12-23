@@ -161,6 +161,11 @@ func TestBootstrapLive(t *testing.T) {
 				}
 			}
 			t.Cleanup(func() {
+				if t.Failed() {
+					diag, _ := l.run("bash", []string{"deploy/collect-diagnostics.sh", l.project, "60"},
+						"CONTAINER_ENGINE="+l.engine)
+					t.Logf("failure diagnostics:\n%s", diag)
+				}
 				out, err := l.run("bash", []string{"deploy/compose-compat.sh", l.engine, "compose", "--env-file", "/dev/null", "-f", "deploy/compose.yaml", "down", "-v"},
 					"COMPOSE_PROFILES=bundled-postgres,bundled-postgres-booru,bundled-nats")
 				if err != nil {
@@ -181,7 +186,7 @@ func TestBootstrapLive(t *testing.T) {
 			applyOut := out
 			containers := []string{l.project + "-postgres-1", l.project + "-nats-1"}
 			volumes := []string{l.project + "_postgres-data", l.project + "_nats-data"}
-			secrets := []string{"postgres_password", "postgres_migrator_password", "postgres_app_password", "nats_password"}
+			secrets := []string{"postgres_password", "postgres_migrator_password", "postgres_app_password", "nats_jetstream_key", "nats/ca.crt", "nats/server.crt", "nats/server.key"}
 			if pg == "2" {
 				containers = append(containers, l.project+"-postgres-booru-1")
 				volumes = append(volumes, l.project+"_postgres-booru-data")

@@ -86,9 +86,24 @@ done
 grep -qx 'PublishPort=127.0.0.1:18080:8080' "$out_native/booeluo-backend-api.container"
 ! grep -q '^PublishPort=' "$out_native/booeluo-backend-postgres.container"
 ! grep -q '^PublishPort=' "$out_native/booeluo-backend-nats.container"
-# PG18 volume mount and aligned NATS 2.15.3 digest.
-grep -qx 'Volume=booeluo-backend-postgres.volume:/var/lib/postgresql:Z' "$out_native/booeluo-backend-postgres.container"
+# PG18 non-root hardening + volume mount, and NATS 2.15.3 non-root hardening + digest + JetStream key injection.
+grep -qx 'User=999:999' "$out_native/booeluo-backend-postgres.container"
+grep -qx 'ReadOnly=true' "$out_native/booeluo-backend-postgres.container"
+grep -qx 'DropCapability=ALL' "$out_native/booeluo-backend-postgres.container"
+! grep -q '^AddCapability=' "$out_native/booeluo-backend-postgres.container"
+grep -qx 'NoNewPrivileges=true' "$out_native/booeluo-backend-postgres.container"
+grep -qx 'Volume=booeluo-backend-postgres.volume:/var/lib/postgresql:Z,U' "$out_native/booeluo-backend-postgres.container"
+grep -qx 'User=65532:65532' "$out_native/booeluo-backend-nats.container"
+grep -qx 'ReadOnly=true' "$out_native/booeluo-backend-nats.container"
+grep -qx 'DropCapability=ALL' "$out_native/booeluo-backend-nats.container"
+grep -qx 'NoNewPrivileges=true' "$out_native/booeluo-backend-nats.container"
 grep -q 'nats:2.15.3-alpine3.22@sha256:558394a23dd3c36f2d3a64b51865fd09908010e80a542cea5e75c2af543ed62a' "$out_native/booeluo-backend-nats.container"
+grep -q ':/run/secrets/nats:ro,Z' "$out_native/booeluo-backend-nats.container"
+grep -q 'NATS_JETSTREAM_KEY' "$out_native/booeluo-backend-nats.container"
+grep -q '/run/secrets/nats/jetstream.key' "$out_native/booeluo-backend-nats.container"
+grep -q '/run/secrets/nats/nats-server.conf' "$out_native/booeluo-backend-nats.container"
+! grep -qiE 'Privileged=true|Network=host|podman\.sock|docker\.sock' "$out_native/booeluo-backend-postgres.container"
+! grep -qiE 'Privileged=true|Network=host|podman\.sock|docker\.sock' "$out_native/booeluo-backend-nats.container"
 
 # Independent bundled Postgres / NATS split toggle.
 out_split="$work/render-split"

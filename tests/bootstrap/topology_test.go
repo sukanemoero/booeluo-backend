@@ -471,7 +471,7 @@ func TestApplyIsIdempotent(t *testing.T) {
 	if fi, _ := os.Stat(e.state); fi.Mode().Perm() != 0o600 {
 		t.Errorf("state mode %v", fi.Mode().Perm())
 	}
-	names := []string{"postgres_password", "booru_postgres_password", "nats_password"}
+	names := []string{"postgres_password", "booru_postgres_password", "nats_jetstream_key"}
 	before := map[string]string{}
 	for _, n := range names {
 		before[n] = readFile(t, filepath.Join(e.secrets, n))
@@ -595,7 +595,7 @@ func TestStateDriftRefused(t *testing.T) {
 	if code == 0 || !strings.Contains(out, "postgres_password is missing but volume "+e.project+"_postgres-data is already initialized") {
 		t.Fatalf("adopt without secrets: exit %d\n%s", code, out)
 	}
-	writeSecrets(t, e.secrets, "postgres_password", "nats_password")
+	writeSecrets(t, e.secrets, "postgres_password", "nats_jetstream_key")
 	out, code = e.make("bootstrap", nil)
 	if code != 0 || !strings.Contains(out, "adopting the existing volumes") {
 		t.Fatalf("adopt: exit %d\n%s", code, out)
@@ -848,7 +848,7 @@ func TestIngestionWorkerService(t *testing.T) {
 			env["BOOELUO_POSTGRES_USER"] != nil {
 			t.Errorf("%v: env = %v", files, env)
 		}
-		if got := strings.Join(secretSources(doc, "worker-ingestion"), ","); got != "moebooru_service_api_key,nats_password,postgres_app_password" {
+		if got := strings.Join(secretSources(doc, "worker-ingestion"), ","); got != "moebooru_service_api_key,nats_ca_crt,nats_worker_ingestion_crt,nats_worker_ingestion_key,postgres_app_password" {
 			t.Errorf("%v: worker-ingestion mounts %s", files, got)
 		}
 		if got := secretAt(doc, "api", "moebooru_service_api_key"); got != "moebooru_service_api_key" {
@@ -862,7 +862,7 @@ func TestIngestionWorkerService(t *testing.T) {
 				case name == "api" && sec == "moebooru_service_api_key":
 				case !moebooru && (strings.HasPrefix(sec, "moebooru_") || strings.HasPrefix(sec, "booru_")) && !(name == "postgres-booru" && sec == "booru_postgres_password"):
 					t.Errorf("%v: %s mounts %s", files, name, sec)
-				case moebooru && (sec == "postgres_app_password" || sec == "postgres_migrator_password" || sec == "nats_password" || strings.HasPrefix(sec, "api_")):
+				case moebooru && (sec == "postgres_app_password" || sec == "postgres_migrator_password" || strings.HasPrefix(sec, "nats_") || strings.HasPrefix(sec, "api_")):
 					t.Errorf("%v: %s mounts %s", files, name, sec)
 				}
 			}
@@ -916,7 +916,7 @@ func TestMetadataWorkerService(t *testing.T) {
 		}
 		env := serviceEnv(doc, "worker-metadata")
 		if env["BOOELUO_HEALTH_LISTEN_ADDRESS"] != "127.0.0.1:9105" || env["BOOELUO_POSTGRES_PASSWORD_FILE"] != "/run/secrets/postgres_password" ||
-			env["BOOELUO_NATS_PASSWORD_FILE"] != "/run/secrets/nats_password" || env["BOOELUO_POSTGRES_USER"] != nil {
+			env["BOOELUO_POSTGRES_USER"] != nil {
 			t.Errorf("%v: env = %v", files, env)
 		}
 		for _, k := range []string{"BOOELUO_METADATA_WORKER_CONCURRENCY", "BOOELUO_METADATA_WORKER_HANDLER_TIMEOUT",
@@ -931,7 +931,7 @@ func TestMetadataWorkerService(t *testing.T) {
 				t.Errorf("%v: worker-metadata receives %s", files, k)
 			}
 		}
-		if got := strings.Join(secretSources(doc, "worker-metadata"), ","); got != "moebooru_service_api_key,nats_password,postgres_app_password" {
+		if got := strings.Join(secretSources(doc, "worker-metadata"), ","); got != "moebooru_service_api_key,nats_ca_crt,nats_worker_metadata_crt,nats_worker_metadata_key,postgres_app_password" {
 			t.Errorf("%v: worker-metadata mounts %s", files, got)
 		}
 		if got := secretAt(doc, "worker-metadata", "postgres_password"); got != "postgres_app_password" {
@@ -948,7 +948,7 @@ func TestMetadataWorkerService(t *testing.T) {
 				case name == "api" && sec == "moebooru_service_api_key":
 				case !moebooru && (strings.HasPrefix(sec, "moebooru_") || strings.HasPrefix(sec, "booru_")) && !(name == "postgres-booru" && sec == "booru_postgres_password"):
 					t.Errorf("%v: %s mounts %s", files, name, sec)
-				case moebooru && (sec == "postgres_app_password" || sec == "postgres_migrator_password" || sec == "nats_password" || strings.HasPrefix(sec, "api_")):
+				case moebooru && (sec == "postgres_app_password" || sec == "postgres_migrator_password" || strings.HasPrefix(sec, "nats_") || strings.HasPrefix(sec, "api_")):
 					t.Errorf("%v: %s mounts %s", files, name, sec)
 				}
 			}
@@ -995,7 +995,7 @@ func writeSecrets(t *testing.T, dir string, names ...string) {
 func TestSecretSafety(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t)
-	writeSecrets(t, e.secrets, "nats_password")
+	writeSecrets(t, e.secrets, "nats_jetstream_key")
 	if err := os.WriteFile(filepath.Join(e.secrets, "postgres_password"), nil, 0o644); err != nil {
 		t.Fatal(err)
 	}

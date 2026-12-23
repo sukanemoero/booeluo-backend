@@ -16,10 +16,11 @@ provider=$work/providers.yaml
 mkdir -m 700 "$secrets"
 : > "$work/compose.env"
 : > "$log"
-for name in postgres_password postgres_migrator_password postgres_app_password nats_password api_admin_token api_client_token moebooru_service_api_key; do
+for name in postgres_password postgres_migrator_password postgres_app_password nats_jetstream_key api_admin_token api_client_token moebooru_service_api_key; do
   printf 'fixture-%s\n' "$name" > "$secrets/$name"
   chmod 644 "$secrets/$name"
 done
+bash deploy/nats-pki.sh init "$secrets" >/dev/null
 digest() { find "$secrets" -maxdepth 1 -type f -print0 | sort -z | xargs -0 sha256sum; }
 before=$(digest)
 cat > "$engine" <<'FAKE'

@@ -9,7 +9,7 @@ mkdir deploy secrets
 cp "$root/deploy/lifecycle.mk" "$root/deploy/lifecycle-guard.sh" "$root/deploy/secret-files.sh" "$root/deploy/deployment-check.mk" "$root/deploy/deployment-check.sh" "$root/deploy/lifecycle-control.sh" "$root/deploy/compose-model.sh" "$root/deploy/sync-images.sh" "$root/deploy/ai-managed-key-check.sh" "$root/deploy/install-lifecycle.sh" deploy/
 cp "$root/go.mod" "$root/go.sum" "$root/Dockerfile" .
 chmod 700 secrets
-for n in postgres_password postgres_migrator_password postgres_app_password nats_password api_admin_token api_client_token moebooru_service_api_key moebooru_owner_password; do
+for n in postgres_password postgres_migrator_password postgres_app_password nats_jetstream_key api_admin_token api_client_token moebooru_service_api_key moebooru_owner_password; do
   printf 'test-%s\n' "$n" >"secrets/$n"; chmod 644 "secrets/$n"
 done
 export FAKE_LOG=$work/log FAKE_MODEL=$work/model.json
@@ -44,7 +44,7 @@ BOORU_DB_SERVER ?= postgres
 BOORU_COMPOSE = $(CONTAINER_ENGINE) compose
 COMPOSE = $(CONTAINER_ENGINE) compose
 SECRET_FILES = bash deploy/secret-files.sh
-CORE_REQUIRED_SECRETS = postgres_password postgres_migrator_password postgres_app_password nats_password
+CORE_REQUIRED_SECRETS = postgres_password postgres_migrator_password postgres_app_password nats_jetstream_key
 DEPLOY_APP_SECRETS = api_admin_token api_client_token moebooru_service_api_key
 BOORU_SECRETS = moebooru_service_api_key moebooru_owner_password
 comma := ,

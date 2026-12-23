@@ -157,9 +157,17 @@ func TestIntegrationMigration0003Upgrade(t *testing.T) {
 	if st.DispatchedAt == nil || st.DispatchMessageID != msgID || st.RedispatchCount != 0 {
 		t.Fatalf("backfilled step = %+v", st)
 	}
-	j, err := NewJobStore(pool).Get(ctx, jobID)
-	if err != nil || !jobs.ValidTraceID(j.TraceID) || j.RetryCount != 0 {
-		t.Fatalf("job after 0003 = %+v, %v", j, err)
+	// Read the 0003 job columns directly: the current JobStore selects columns
+	// added by later migrations (e.g. writeback_opt_out).
+	var j struct {
+		TraceID    string
+		RetryCount int
+	}
+	if err := pool.QueryRow(ctx, `SELECT trace_id::text, retry_count FROM jobs WHERE id = $1`, jobID).Scan(&j.TraceID, &j.RetryCount); err != nil {
+		t.Fatal(err)
+	}
+	if !jobs.ValidTraceID(j.TraceID) || j.RetryCount != 0 {
+		t.Fatalf("job after 0003 = %+v", j)
 	}
 	// New invariants.
 	_, err = pool.Exec(ctx, "UPDATE jobs SET trace_id = gen_random_uuid() WHERE id = $1", jobID)
