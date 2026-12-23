@@ -141,14 +141,13 @@ NoNewPrivileges=true
 Tmpfs=/tmp:rw,noexec,nosuid,nodev,size=32m
 Volume={instance}-nats.volume:/data:Z,U
 Volume={runtime_dir}/nats:/run/secrets/nats:ro,Z
-Entrypoint=/bin/sh
 Exec=-ec 'grep -q "[^[:space:]]" /run/secrets/nats/jetstream.key && {{ IFS= read -r NATS_JETSTREAM_KEY < /run/secrets/nats/jetstream.key || true; }} && export NATS_JETSTREAM_KEY && exec nats-server --config /run/secrets/nats/nats-server.conf'
 HealthCmd=wget -q -O /dev/null http://127.0.0.1:8222/healthz?js-enabled-only=true
 HealthInterval=5s
 HealthTimeout=3s
 HealthRetries=12
 HealthStartPeriod=10s
-PodmanArgs=--memory=512m --pids-limit=256 --cpus=1.0
+PodmanArgs=--entrypoint=/bin/sh --memory=512m --pids-limit=256 --cpus=1.0
 Label=io.booeluo.managed=true
 Label=io.booeluo.service=booeluo-backend
 Label=io.booeluo.instance={instance}
