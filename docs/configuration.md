@@ -1246,6 +1246,14 @@ TLS for the API listener is optional in the standard headless, loopback-only dep
 
 Set a certificate and its key to serve HTTPS directly (TLS 1.2 or later): `api.tls.cert_file` and `api.tls.key_file` (`BOOELUO_API_TLS_CERT_FILE`, `BOOELUO_API_TLS_KEY_FILE`), inline `api.tls.cert` and `api.tls.key` (`BOOELUO_API_TLS_CERT`, `BOOELUO_API_TLS_KEY`), or a TLS directory `api.tls.dir` (`BOOELUO_API_TLS_DIR`). Otherwise the API serves plain HTTP, and the usual alternative is a TLS-terminating reverse proxy in front of the loopback listener.
 
+Mutual TLS is enforced in the handshake, before any handler, for every client address:
+
+| Setting | Meaning |
+|---|---|
+| `api.tls.require_client_cert` / `BOOELUO_API_TLS_REQUIRE_CLIENT_CERT` | `true` refuses connections without a `clientAuth` certificate issued by the client CA. The API does not start if the client CA or the server certificate is missing or invalid |
+| `api.tls.client_ca_file` / `BOOELUO_API_TLS_CLIENT_CA_FILE` (or `api.tls.client_ca`, or `ca.crt` in `api.tls.dir`) | CA bundle that verifies clients. Set without `require_client_cert`, a certificate stays optional and only a presented one is verified |
+| `api.tls.healthcheck_cert_file` + `healthcheck_key_file` / `BOOELUO_API_TLS_HEALTHCHECK_CERT_FILE` + `_KEY_FILE` | client identity that `api -healthcheck` presents. Needed with `require_client_cert: true`, otherwise the container health check fails; set both or neither |
+
 In Compose, certificate files are mounted with the overlay [deploy/compose.tls.yaml](../deploy/compose.tls.yaml); see [operations.md](operations.md#tls-in-compose).
 
 ### AI provider connections

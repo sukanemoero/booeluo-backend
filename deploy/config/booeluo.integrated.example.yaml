@@ -26,8 +26,15 @@ nats:
   url: tls://booeluo-backend-nats:4222
   tls:
     ca_file: /run/tls/nats-ca.crt
+    # External NATS only. With the bundled NATS the rendered units override
+    # both with the role's own certificate from <runtime>/nats/<role>.{crt,key}.
     cert_file: /run/tls/nats-client.crt
     key_file: /run/tls/nats-client.key
+
+# Readiness listener of every role except api, probed by `/app -healthcheck`
+# (loopback inside each container).
+health:
+  listen_address: 127.0.0.1:9100
 
 api:
   listen_address: 0.0.0.0:8080
@@ -35,16 +42,56 @@ api:
   tls:
     cert_file: /run/tls/api-server.crt
     key_file: /run/tls/api-server.key
+    # Fail-closed mTLS: a connection without a clientAuth certificate issued
+    # by client_ca_file is refused in the handshake, on loopback too.
+    require_client_cert: true
+    client_ca_file: /run/tls/ca.crt
+    # Identity of the container health check; same CA, clientAuth EKU.
+    healthcheck_cert_file: /run/tls/workload.crt
+    healthcheck_key_file: /run/tls/workload.key
   uploads:
     enabled: false
   booru:
     enabled: false
 
+# Worker input directories. The rendered units mount these paths, so the
+# values only change together with the mounts. See docs/started.md, "Worker
+# prerequisites", for what each worker needs and how it fails without it.
+worker:
+  # Mandatory but may be empty: only registered test fixtures live here.
+  fixture_root: /var/lib/booeluo/fixtures
+  staging_root: /var/lib/booeluo/staging
+ingestion:
+  worker:
+    staging_root: /var/lib/booeluo/staging
+attributes:
+  artifact_root: /var/lib/booeluo/artifacts
+
+# Required by worker-ingestion, worker-metadata and worker-attributes; without
+# it they exit at startup and the other roles are unaffected.
+# booru:
+#   enabled: true
+#   adapter: moebooru
+#   instance_id: local-moebooru
+#   endpoint: https://booru.internal:8443
+#   auth:
+#     username: booeluo_service
+#     api_key_file: /run/secrets/moebooru_service_api_key
+
+# Required by worker-vision; optional for worker-embedding and api. Start from
+# deploy/config/providers.example.yaml.
+# providers:
+#   enabled: true
+#   config_file: /run/secrets/providers.yaml
+#   secrets_dir: /run/secrets/ai
+#   artifact_root: /var/lib/booeluo/artifacts
+
 federation:
   mode: integrated
   oidc:
-    issuer: https://security.internal:18443/realms/booeluo
-    jwks_url: https://security.internal:18443/realms/booeluo/protocol/openid-connect/certs
+    # Must equal Security's `hostname` exactly; the URLs below are only dialled.
+    issuer: https://localhost:18443/realms/booeluo
+    jwks_url: https://security-keycloak:8443/realms/booeluo/protocol/openid-connect/certs
     # Pending peer contract: replace with final agreed Backend API audience.
     audience: backend-api
     admin_scopes:
@@ -56,9 +103,9 @@ federation:
       ca_file: /run/tls/security-ca.crt
   delegation:
     enabled: true
-    issuer: https://security.internal:18443/realms/booeluo
-    token_url: https://security.internal:18443/realms/booeluo/protocol/openid-connect/token
-    jwks_url: https://security.internal:18443/realms/booeluo/protocol/openid-connect/certs
+    issuer: https://localhost:18443/realms/booeluo
+    token_url: https://security-keycloak:8443/realms/booeluo/protocol/openid-connect/token
+    jwks_url: https://security-keycloak:8443/realms/booeluo/protocol/openid-connect/certs
     client_id: core-backend-execution
     expected_audience: core-execution
     expected_scope: core.registry.execute
@@ -74,7 +121,7 @@ federation:
     address: https://openbao.internal:18200
     cert_mount: cert
     cert_role: backend-provider-reader
-    kv_mount: secret
+    kv_mount: kv
     kv_prefix: providers
     secret_key: api_key
     transport:

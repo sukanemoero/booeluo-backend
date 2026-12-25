@@ -209,16 +209,19 @@ func ReadyURL(listenAddr string, https bool) (string, error) {
 // process's own listener on loopback, sends no credentials and reads no
 // data beyond the status.
 func Probe(ctx context.Context, url string, https bool) error {
-	return probe(ctx, url, https, false)
+	return probe(ctx, url, https, false, nil)
 }
 
 // probe keeps the container readiness contract unchanged. A feature check
 // additionally requires the readiness report to have no degraded or failing
 // checks, including optional checks. No image, key or provider is contacted.
-func probe(ctx context.Context, url string, https, full bool) error {
+func probe(ctx context.Context, url string, https, full bool, clientCert *tls.Certificate) error {
 	tr := &http.Transport{Proxy: nil, DisableKeepAlives: true}
 	if https {
 		tr.TLSClientConfig = &tls.Config{MinVersion: tls.VersionTLS12, InsecureSkipVerify: true} //nolint:gosec // loopback self-probe, see doc
+		if clientCert != nil {
+			tr.TLSClientConfig.Certificates = []tls.Certificate{*clientCert}
+		}
 	}
 	defer tr.CloseIdleConnections()
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
@@ -254,16 +257,28 @@ func probe(ctx context.Context, url string, https, full bool) error {
 // one-line reason to w on failure and returns the process exit status (0
 // ready, 1 not ready).
 func CheckCommand(w io.Writer, listenAddr string, https bool, timeout time.Duration) int {
-	return checkCommand(w, listenAddr, https, timeout, false)
+	return checkCommand(w, listenAddr, https, timeout, false, nil)
+}
+
+// CheckMTLSCommand is CheckCommand for an HTTPS listener that requires a
+// client certificate: the probe presents the pair read from certFile and
+// keyFile. The listener verifies it like any other client.
+func CheckMTLSCommand(w io.Writer, listenAddr, certFile, keyFile string, timeout time.Duration) int {
+	cert, err := tls.LoadX509KeyPair(certFile, keyFile)
+	if err != nil {
+		fmt.Fprintln(w, "healthcheck: client certificate:", err)
+		return 1
+	}
+	return checkCommand(w, listenAddr, true, timeout, false, &cert)
 }
 
 // CheckFeatureCommand is an explicit diagnostic, not a container health
 // check. Optional dependencies must pass too; a degraded worker stays alive.
 func CheckFeatureCommand(w io.Writer, listenAddr string, https bool, timeout time.Duration) int {
-	return checkCommand(w, listenAddr, https, timeout, true)
+	return checkCommand(w, listenAddr, https, timeout, true, nil)
 }
 
-func checkCommand(w io.Writer, listenAddr string, https bool, timeout time.Duration, full bool) int {
+func checkCommand(w io.Writer, listenAddr string, https bool, timeout time.Duration, full bool, clientCert *tls.Certificate) int {
 	if listenAddr == "" {
 		fmt.Fprintln(w, "healthcheck: no readiness listener configured (set health.listen_address or BOOELUO_HEALTH_LISTEN_ADDRESS)")
 		return 1
@@ -275,7 +290,7 @@ func checkCommand(w io.Writer, listenAddr string, https bool, timeout time.Durat
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
-	if err := probe(ctx, url, https, full); err != nil {
+	if err := probe(ctx, url, https, full, clientCert); err != nil {
 		fmt.Fprintln(w, "healthcheck:", err)
 		return 1
 	}

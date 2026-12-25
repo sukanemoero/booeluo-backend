@@ -295,6 +295,9 @@ func serve(ctx context.Context, cfg *config.Config, log *slog.Logger) (err error
 		if managed==nil && prov.Vision==nil{return errors.New("the provider file configures no vision profile (profiles.vision)")}
 		for _,p:=range prov.Profiles(){if err:=verifyProfile(startCtx,profiles,p);err!=nil{return err}}
 	}
+	if err := config.CheckDir("providers.artifact_root", cfg.Providers.ArtifactRoot, "the derivative store written by worker-attributes"); err != nil {
+		return fmt.Errorf("open artifact root: %w", err)
+	}
 	arts, err := artifactfs.Open(cfg.Providers.ArtifactRoot)
 	if err != nil {
 		return fmt.Errorf("open artifact root: %w", err)

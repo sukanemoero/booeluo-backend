@@ -49,13 +49,16 @@ func TestAPIConfigDefaultsAndTokens(t *testing.T) {
 		"BOOELUO_API_MAX_PAGE_SIZE":                 "50",
 		"BOOELUO_API_TLS_CERT_FILE":                 "/run/tls/api.pem",
 		"BOOELUO_API_TLS_KEY_FILE":                  "/run/tls/api.key",
+		"BOOELUO_API_TLS_HEALTHCHECK_CERT_FILE":     "/run/tls/probe.crt",
+		"BOOELUO_API_TLS_HEALTHCHECK_KEY_FILE":      "/run/tls/probe.key",
 	}
 	cfg, err = Load(LoadOptions{Role: RoleAPI, Path: "/etc/booeluo/config.yaml", LookupEnv: env.lookup, ReadFile: files.read})
 	if err != nil {
 		t.Fatalf("Load: %v", err)
 	}
 	if cfg.API.ListenAddress != "0.0.0.0:9090" || cfg.API.Principals[1].Token.Reveal() != files["/other/token"] ||
-		cfg.API.SSE.MaxConnections != 3 || cfg.API.MaxPageSize != 50 || !cfg.API.TLS.Enabled() {
+		cfg.API.SSE.MaxConnections != 3 || cfg.API.MaxPageSize != 50 || !cfg.API.TLS.Enabled() ||
+		cfg.API.TLS.HealthcheckCertFile != "/run/tls/probe.crt" || cfg.API.TLS.HealthcheckKeyFile != "/run/tls/probe.key" {
 		t.Fatalf("env overrides not applied: %+v", cfg.API)
 	}
 

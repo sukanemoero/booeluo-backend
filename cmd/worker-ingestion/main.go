@@ -245,6 +245,9 @@ func serve(ctx context.Context, cfg *config.Config, log *slog.Logger) (err error
 		}
 	}()
 
+	if err := config.CheckDir("ingestion.worker.staging_root", w.StagingRoot, "the api role's upload staging volume (read-only)"); err != nil {
+		return fmt.Errorf("open staging root: %w", err)
+	}
 	inputs, err := openStagedInputs(w.StagingRoot, w.MaxInputBytes)
 	if err != nil {
 		return fmt.Errorf("open staging root: %w", err)

@@ -93,6 +93,9 @@ func startP2(ctx context.Context, cfg *config.Config, pool *pgxpool.Pool, conn *
 		return nil, fmt.Errorf("%w: registered vector space %q differs from the configured space (another dimension needs its own space id)",
 			jobs.ErrConflict, sp.ID)
 	}
+	if err := config.CheckDir("providers.artifact_root", cfg.Providers.ArtifactRoot, "the derivative store written by worker-attributes"); err != nil {
+		return nil, fmt.Errorf("open artifact root: %w", err)
+	}
 	arts, err := artifactfs.Open(cfg.Providers.ArtifactRoot)
 	if err != nil {
 		return nil, fmt.Errorf("open artifact root: %w", err)

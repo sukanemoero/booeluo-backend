@@ -93,6 +93,23 @@ func TestServe(t *testing.T) {
 	}
 }
 
+// An unusable input root is reported by its own setting, so the operator
+// knows which of the two mounts is wrong.
+func TestCheckInputRootsNamesTheSetting(t *testing.T) {
+	dir := t.TempDir()
+	if err := checkInputRoots(config.WorkerConfig{FixtureRoot: dir}); err != nil {
+		t.Fatalf("empty fixture root, no staging root: %v", err)
+	}
+	for want, w := range map[string]config.WorkerConfig{
+		"BOOELUO_WORKER_FIXTURE_ROOT": {FixtureRoot: "/nonexistent", StagingRoot: dir},
+		"BOOELUO_WORKER_STAGING_ROOT": {FixtureRoot: dir, StagingRoot: "/nonexistent"},
+	} {
+		if err := checkInputRoots(w); err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("checkInputRoots = %v, want %s", err, want)
+		}
+	}
+}
+
 type profiles map[string]jobs.Profile
 
 func (p profiles) Get(_ context.Context, id string) (jobs.Profile, error) {

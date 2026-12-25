@@ -293,7 +293,13 @@ type APITLSConfig struct {
 	ClientCAFile      string `yaml:"client_ca_file"`
 	ClientCA          Secret `yaml:"client_ca"`
 	RequireClientCert bool   `yaml:"require_client_cert"`
-	Dir               string `yaml:"dir"`
+	// HealthcheckCertFile and HealthcheckKeyFile are the client identity
+	// `api -healthcheck` presents to this listener. RequireClientCert has no
+	// loopback exemption, so the probe needs one (clientAuth, issued by the
+	// client CA). The serving process never reads them. Set both or neither.
+	HealthcheckCertFile string `yaml:"healthcheck_cert_file"`
+	HealthcheckKeyFile  string `yaml:"healthcheck_key_file"`
+	Dir                 string `yaml:"dir"`
 	// Material is the resolved certificate and key (filled by Load).
 	Material TLSMaterial `yaml:"-"`
 }
@@ -610,6 +616,9 @@ func resolveAPITokens(cfg *Config, r *secrets.Resolver) error {
 		tlsItem{name: "api.tls.key", file: t.KeyFile, value: t.Key, env: "API_TLS_KEY", dirKey: secrets.TLSKeyKey})
 	if err != nil {
 		return err
+	}
+	if (t.HealthcheckCertFile == "") != (t.HealthcheckKeyFile == "") {
+		return errors.New("api.tls.healthcheck_cert_file and api.tls.healthcheck_key_file must be set together")
 	}
 	if t.RequireClientCert && len(m.CA) == 0 {
 		return errors.New("api.tls.require_client_cert requires api.tls.client_ca_file, api.tls.client_ca, or ca.crt in api.tls.dir")

@@ -73,7 +73,7 @@ func OpenManaged(pc config.ProvidersConfig,pool *pgxpool.Pool,log *slog.Logger)(
 	var reader ManagedCredentialReader
 	if pc.Managed.CredentialKeyFile!=""{
 		cipher,err:=aicredentials.Load(pc.Managed.CredentialKeyFile)
-		if err!=nil{return nil,fmt.Errorf("managed AI credential authority key unavailable")}
+		if err!=nil{return nil,fmt.Errorf("managed AI credential authority key unavailable: providers.managed.credential_key_file (BOOELUO_PROVIDERS_MANAGED_CREDENTIAL_KEY_FILE) must be a readable file holding one base64-encoded 32-byte key")}
 		reader=postgres.NewAICredentialStore(pool,cipher)
 	}
 	return NewManagedRuntime(postgres.NewAIRegistryReleaseStore(pool),postgres.NewVectorStore(pool),reader,policy,PostgresDeps(pool,log),ManagedRuntimeOptions{

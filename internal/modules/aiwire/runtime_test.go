@@ -137,6 +137,10 @@ func TestLoadRegistryLedgerChoice(t *testing.T) {
 	if _, err := LoadRegistry(config.ProvidersConfig{}); err == nil || !strings.Contains(err.Error(), "providers.config_file") {
 		t.Errorf("no file: %v", err)
 	}
+	if _, err := LoadRegistry(config.ProvidersConfig{ConfigFile: "/nonexistent/providers.yaml"}); err == nil ||
+		!strings.Contains(err.Error(), "BOOELUO_PROVIDERS_CONFIG_FILE") || !strings.Contains(err.Error(), "/nonexistent/providers.yaml") {
+		t.Errorf("missing file: %v", err)
+	}
 	// Good combinations.
 	if reg, err := LoadRegistry(v2); err != nil || reg.Legacy() {
 		t.Errorf("version-2 file without legacy ledger: %v", err)

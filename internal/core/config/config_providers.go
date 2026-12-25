@@ -121,7 +121,7 @@ func (p ProvidersConfig) validate(required bool) []error {
 	add := func(format string, a ...any) { errs = append(errs, fmt.Errorf(format, a...)) }
 	if !p.IsEnabled() {
 		if required {
-			add("AI is disabled, but this role only runs provider steps: set providers.config_file (and providers.enabled: true)")
+			add("AI is disabled, but this role only runs provider steps: set providers.config_file or providers.managed.enabled (and not providers.enabled: false), or do not start this role")
 		}
 		return errs
 	}

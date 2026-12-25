@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io/fs"
 	"log/slog"
 	"sort"
 
@@ -209,6 +210,10 @@ func LoadRegistry(pc config.ProvidersConfig) (*providers.Registry, error) {
 		return nil, errors.New("aiwire: providers.config_file is not set")
 	}
 	reg, err := providers.LoadRegistry(pc.ConfigFile, providers.RegistryOptions{SecretsDir: pc.SecretsDir})
+	if errors.Is(err, fs.ErrNotExist) || errors.Is(err, fs.ErrPermission) {
+		return nil, fmt.Errorf("providers.config_file (BOOELUO_PROVIDERS_CONFIG_FILE): mount the AI provider file there, "+
+			"or set providers.enabled: false for roles that can run without AI: %w", err)
+	}
 	if err != nil {
 		return nil, err
 	}
