@@ -143,7 +143,16 @@ func run(args []string) int {
 		return 0
 	}
 	if *healthcheck {
-		return health.CheckCommand(os.Stderr, cfg.API.ListenAddress, cfg.API.TLS.Enabled(), healthcheckTimeout)
+		t := cfg.API.TLS
+		if t.HealthcheckCertFile != "" && t.Enabled() {
+			return health.CheckMTLSCommand(os.Stderr, cfg.API.ListenAddress, t.HealthcheckCertFile, t.HealthcheckKeyFile, healthcheckTimeout)
+		}
+		if t.RequireClientCert {
+			fmt.Fprintln(os.Stderr, "healthcheck: api.tls.require_client_cert is true, so the probe needs a client certificate: "+
+				"set api.tls.healthcheck_cert_file and api.tls.healthcheck_key_file (clientAuth, issued by the api.tls client CA)")
+			return 1
+		}
+		return health.CheckCommand(os.Stderr, cfg.API.ListenAddress, t.Enabled(), healthcheckTimeout)
 	}
 	log, err := logging.New(os.Stderr, logging.Options{Level: cfg.Log.SlogLevel(), Format: cfg.Log.Format, Role: string(cfg.Role)})
 	if err != nil {

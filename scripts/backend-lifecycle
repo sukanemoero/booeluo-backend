@@ -206,14 +206,31 @@ cmd_uninstall_quadlets() {
   echo "removed managed Quadlet link ${QUADLET_DEST} (persistent volumes preserved)"
 }
 
+# The bundled PostgreSQL only accepts TLS: refuse to continue without a usable
+# server certificate instead of letting the units fail one by one.
+check_postgres_tls() {
+  [[ "$BACKEND_BUNDLED_POSTGRES" == "true" ]] || return 0
+  bash "${REPO_ROOT}/deploy/postgres-pki.sh" check "$BACKEND_RUNTIME_DIR" "${BACKEND_INSTANCE}-postgres" || \
+    die_cfg "the bundled PostgreSQL has no usable TLS certificate (see above)"
+}
+
 cmd_provision() {
   require_rootless
   [[ -f "$BACKEND_CONFIG_FILE" ]] || die_cfg "missing BACKEND_CONFIG_FILE: $BACKEND_CONFIG_FILE"
+  check_postgres_tls
   echo "running explicit one-time DB role provisioning (separate from routine up)"
   "$PODMAN_BIN" run --rm --read-only --cap-drop=ALL --security-opt=no-new-privileges \
     --network="${BACKEND_INSTANCE}-internal" \
     -v "${BACKEND_RUNTIME_DIR}/db:/run/secrets/db:ro,Z" \
     -v "${REPO_ROOT}/deploy/postgres/provision.sh:/provision.sh:ro,Z" \
+    -v "${REPO_ROOT}/deploy/postgres/provision.sql:/provision.sql:ro,Z" \
+    -v "${BACKEND_RUNTIME_DIR}/tls/db-ca.crt:/run/tls/db-ca.crt:ro,z" \
+    -e "PROVISION_HOST=${BACKEND_INSTANCE}-postgres" \
+    -e PGSSLMODE=verify-full \
+    -e PGSSLROOTCERT=/run/tls/db-ca.crt \
+    -e PROVISION_ADMIN_PASSWORD_FILE=/run/secrets/db/postgres_password \
+    -e PROVISION_MIGRATOR_PASSWORD_FILE=/run/secrets/db/postgres_migrator_password \
+    -e PROVISION_APP_PASSWORD_FILE=/run/secrets/db/postgres_app_password \
     --entrypoint /bin/sh \
     "${BACKEND_POSTGRES_IMAGE:-docker.io/pgvector/pgvector:0.8.7-pg18-bookworm@sha256:38681dc6eaf55308e2a4c6de392d131652dcfac70e1263e35cd9b5ea3fe39782}" \
     /provision.sh apply
@@ -222,7 +239,30 @@ cmd_provision() {
 cmd_migrate() {
   require_rootless
   [[ -f "$BACKEND_CONFIG_FILE" ]] || die_cfg "missing BACKEND_CONFIG_FILE: $BACKEND_CONFIG_FILE"
+  check_postgres_tls
   echo "running explicit one-time schema and JetStream migration (separate from routine up)"
+  # The runtime roles' identities may neither change the schema nor use the
+  # JetStream admin API: with the bundled services this one-shot uses the
+  # dedicated migration login and the provisioner certificate instead.
+  local identity=() ext
+  if [[ "$BACKEND_BUNDLED_POSTGRES" == "true" && -f "${BACKEND_RUNTIME_DIR}/db/postgres_migrator_password" ]]; then
+    identity+=(
+      -v "${BACKEND_RUNTIME_DIR}/db/postgres_migrator_password:/run/migrate/postgres_password:ro,Z"
+      -e BOOELUO_POSTGRES_USER=booeluo_migrator
+      -e BOOELUO_POSTGRES_PASSWORD_FILE=/run/migrate/postgres_password
+    )
+  fi
+  if [[ "$BACKEND_BUNDLED_NATS" == "true" ]]; then
+    for ext in crt key; do
+      [[ -f "${BACKEND_RUNTIME_DIR}/nats/provision.${ext}" ]] || \
+        die_cfg "missing ${BACKEND_RUNTIME_DIR}/nats/provision.${ext}: the bundled NATS needs per-role client certificates; run: bash deploy/nats-pki.sh init ${BACKEND_RUNTIME_DIR}"
+      identity+=(-v "${BACKEND_RUNTIME_DIR}/nats/provision.${ext}:/run/nats-client/tls.${ext}:ro,Z")
+    done
+    identity+=(
+      -e BOOELUO_NATS_TLS_CERT_FILE=/run/nats-client/tls.crt
+      -e BOOELUO_NATS_TLS_KEY_FILE=/run/nats-client/tls.key
+    )
+  fi
   "$PODMAN_BIN" run --rm --read-only --user=65532:65532 --cap-drop=ALL --security-opt=no-new-privileges \
     --memory=512m --pids-limit=128 \
     --network="${BACKEND_INSTANCE}-internal" \
@@ -230,12 +270,15 @@ cmd_migrate() {
     -v "${BACKEND_RUNTIME_DIR}/secrets:/run/secrets:ro,Z" \
     -v "${BACKEND_RUNTIME_DIR}/tls:/run/tls:ro,Z" \
     -e BOOELUO_CONFIG=/etc/booeluo/config.yaml \
-    "${BACKEND_IMAGE_REPO}/processing-migrate:${BACKEND_IMAGE_TAG}"
+    ${identity[@]+"${identity[@]}"} \
+    "${BACKEND_IMAGE_REPO}/processing-migrate:${BACKEND_IMAGE_TAG}" \
+    -provision-nats -seed-profiles
 }
 
 cmd_up() {
   require_rootless
   [[ -f "${QUADLET_DEST}/.booeluo-backend-managed" ]] || die_cfg "Quadlets not installed at ${QUADLET_DEST}; run render and install-quadlets first"
+  check_postgres_tls
   # Routine startup NEVER runs database provisioning or schema migrations.
   local u
   while IFS= read -r u; do
@@ -259,6 +302,7 @@ cmd_down() {
 cmd_restart() {
   require_rootless
   [[ -f "${QUADLET_DEST}/.booeluo-backend-managed" ]] || die_cfg "Quadlets not installed at ${QUADLET_DEST}"
+  check_postgres_tls
   cmd_down
   cmd_up
 }

@@ -95,10 +95,12 @@ func TestServe(t *testing.T) {
 		mutate func(*config.Config)
 		want   string
 	}{
-		"wrong role":       {func(c *config.Config) { c.Role = config.RoleWorkerEmbedding }, "role"},
-		"shutdown":         {func(c *config.Config) { c.Shutdown.Timeout = 15 * time.Second }, "shutdown.timeout"},
-		"no staging root":  {func(c *config.Config) { c.Ingestion.Worker.StagingRoot = "" }, "staging_root"},
-		"missing staging":  {func(c *config.Config) { c.Ingestion.Worker.StagingRoot = "/nonexistent/staging" }, "staging root"},
+		"wrong role":      {func(c *config.Config) { c.Role = config.RoleWorkerEmbedding }, "role"},
+		"shutdown":        {func(c *config.Config) { c.Shutdown.Timeout = 15 * time.Second }, "shutdown.timeout"},
+		"no staging root": {func(c *config.Config) { c.Ingestion.Worker.StagingRoot = "" }, "staging_root"},
+		"missing staging": {func(c *config.Config) { c.Ingestion.Worker.StagingRoot = "/nonexistent/staging" }, "staging root"},
+		"missing staging names the setting": {func(c *config.Config) { c.Ingestion.Worker.StagingRoot = "/nonexistent/staging" },
+			`ingestion.worker.staging_root: "/nonexistent/staging" does not exist`},
 		"no window":        {func(c *config.Config) { c.Ingestion.VisibilityWindow = 0 }, "visibility_window"},
 		"no sends":         {func(c *config.Config) { c.Ingestion.MaxSends = 0 }, "max_sends"},
 		"booru disabled":   {func(c *config.Config) { c.Booru.Enabled = false }, "booru.enabled"},

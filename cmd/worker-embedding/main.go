@@ -198,6 +198,9 @@ func serve(ctx context.Context, cfg *config.Config, log *slog.Logger) (err error
 		}
 	}()
 
+	if err := checkInputRoots(cfg.Worker); err != nil {
+		return fmt.Errorf("open input roots: %w", err)
+	}
 	inputs, err := fixturefs.OpenInputs(cfg.Worker.FixtureRoot, cfg.Worker.StagingRoot, cfg.Worker.MaxInputBytes)
 	if err != nil {
 		return fmt.Errorf("open input roots: %w", err)
@@ -371,6 +374,19 @@ func serve(ctx context.Context, cfg *config.Config, log *slog.Logger) (err error
 	// the deferred calls after the runtime has drained.
 	running = true
 	return lifecycle.Run(ctx, lifecycle.Options{Logger: log, ShutdownTimeout: cfg.Shutdown.Timeout}, tasks...)
+}
+
+// checkInputRoots reports an unusable input root by its setting:
+// fixture_root is always required (it may be empty), staging_root only when
+// set.
+func checkInputRoots(w config.WorkerConfig) error {
+	if err := config.CheckDir("worker.fixture_root", w.FixtureRoot, "the registered fixture files (read-only; may be empty)"); err != nil {
+		return err
+	}
+	if w.StagingRoot == "" {
+		return nil
+	}
+	return config.CheckDir("worker.staging_root", w.StagingRoot, "the api role's upload staging volume (read-only)")
 }
 
 // profileGetter reads a provider profile.

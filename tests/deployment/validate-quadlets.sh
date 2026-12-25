@@ -136,19 +136,36 @@ chmod 644 "$WORK/runtime/nats"/*
 "$ENGINE" volume create "${INSTANCE}-postgres" >/dev/null
 "$ENGINE" volume create "${INSTANCE}-nats" >/dev/null
 
-"$ENGINE" run -d --name "${INSTANCE}-postgres" \
-  --label "com.docker.compose.project=${INSTANCE}" \
-  --user 999:999 --read-only --cap-drop=ALL --security-opt=no-new-privileges \
-  --network "${INSTANCE}-internal" \
-  --tmpfs /tmp:rw,noexec,nosuid,nodev,size=64m \
-  --tmpfs /run/postgresql:rw,noexec,nosuid,nodev,size=32m \
-  -v "${INSTANCE}-postgres:/var/lib/postgresql:Z,U" \
-  -v "$WORK/runtime/db:/run/secrets/db:ro,Z" \
-  -e POSTGRES_USER=booeluo_processing \
-  -e POSTGRES_DB=booeluo_processing \
-  -e POSTGRES_PASSWORD_FILE=/run/secrets/db/postgres_password \
-  --shm-size=256m --memory=1g --pids-limit=512 \
-  "$compose_pg_img" >/dev/null
+# PostgreSQL runs with the exact command of its generated unit (minus what only
+# works under systemd), so its TLS options and access rules are the tested ones.
+for f in postgres_migrator_password postgres_app_password; do
+  (umask 022; od -An -N24 -tx1 /dev/urandom | tr -d ' \n' > "$WORK/runtime/db/$f")
+done
+bash deploy/postgres-pki.sh init "$WORK/runtime" "${INSTANCE}-postgres" >/dev/null
+mapfile -d '' -t pg_cmd < <(python3 - "$GEN_OUT" "${INSTANCE}-postgres" <<'PY'
+import re, shlex, sys
+name = sys.argv[2]
+for line in open(sys.argv[1], encoding="utf-8"):
+    if not line.startswith("ExecStart="):
+        continue
+    # systemd additionally writes bytes such as spaces as \xNN.
+    args = [re.sub(r"\\x([0-9a-f]{2})", lambda m: chr(int(m[1], 16)), a)
+            for a in shlex.split(line[len("ExecStart="):])]
+    if f"--name={name}" not in args and not any(a == "--name" and b == name for a, b in zip(args, args[1:])):
+        continue
+    out, skip = [], False
+    for i, a in enumerate(args[1:]):
+        if skip:
+            skip = False
+        elif a in ("--cidfile", "--cgroups", "--sdnotify"):
+            skip = True
+        elif not a.startswith(("--cidfile=", "--cgroups=", "--sdnotify=")) and a != "--rm":
+            out.append(a)
+    sys.stdout.write("".join(a + "\0" for a in out))
+PY
+)
+[[ "${#pg_cmd[@]}" -gt 0 ]] || { echo "FAIL: no PostgreSQL command in the generated units" >&2; exit 1; }
+"$ENGINE" "${pg_cmd[@]}" >/dev/null
 
 "$ENGINE" run -d --name "${INSTANCE}-nats" \
   --label "com.docker.compose.project=${INSTANCE}" \
@@ -168,6 +185,7 @@ for _ in $(seq 1 45); do
     st=$("$ENGINE" inspect --format '{{.State.Status}}' "$cname" 2>/dev/null || true)
     if [[ "$st" == "exited" || "$st" == "dead" ]]; then
       echo "FAIL: container $cname exited early" >&2
+      "$ENGINE" logs --tail 20 "$cname" >&2 || true
       exit 1
     fi
   done
@@ -189,3 +207,44 @@ nats_uid=$("$ENGINE" exec "${INSTANCE}-nats" id -u)
 [[ "$pg_uid" == "999" && "$nats_uid" == "65532" ]] || { echo "FAIL: unexpected UIDs pg=$pg_uid nats=$nats_uid" >&2; exit 1; }
 
 echo "[RUNTIME] Live Rootless Podman PG18 (uid=999, ro) & NATS 2.15.3 (uid=65532, ro, mTLS+AES JetStream) on private internal network: PASS"
+
+echo "=== [RUNTIME] 4. Bundled PostgreSQL accepts verified TLS only ==="
+pg_client() { # SSLMODE CA_FILE
+  "$ENGINE" run --rm --read-only --cap-drop=ALL --security-opt=no-new-privileges \
+    --network "${INSTANCE}-internal" --entrypoint /bin/sh \
+    -v "$2:/ca.crt:ro,z" -v "$WORK/runtime/db:/db:ro,z" "$compose_pg_img" -ec \
+    'PGPASSWORD=$(cat /db/postgres_app_password) PGCONNECT_TIMEOUT=10 exec psql -XAtq \
+      "host=$1 user=booeluo_app dbname=booeluo_processing sslmode=$2 sslrootcert=/ca.crt" \
+      -c "SELECT ssl, version FROM pg_stat_ssl WHERE pid = pg_backend_pid()"' \
+    sh "${INSTANCE}-postgres" "$1" 2>&1
+}
+expect_refused() { # DESCRIPTION PATTERN SSLMODE CA_FILE
+  local out
+  if out=$(pg_client "$3" "$4"); then echo "FAIL: accepted $1" >&2; exit 1; fi
+  grep -q "$2" <<<"$out" || { echo "FAIL: $1 failed for another reason: $out" >&2; exit 1; }
+}
+expect_tls() {
+  local out
+  out=$(pg_client verify-full "$WORK/runtime/tls/db-ca.crt") || { echo "FAIL: verify-full: $out" >&2; exit 1; }
+  [[ "$out" == "t|TLSv1.3" ]] || { echo "FAIL: unexpected session: $out" >&2; exit 1; }
+}
+served_serial() {
+  "$ENGINE" exec "${INSTANCE}-postgres" sh -c \
+    'openssl s_client -starttls postgres -connect 127.0.0.1:5432 </dev/null 2>/dev/null | openssl x509 -noout -serial'
+}
+
+BACKEND_INSTANCE="$INSTANCE" BACKEND_CONFIG_FILE="$WORK/booeluo.yaml" BACKEND_RUNTIME_DIR="$WORK/runtime" \
+PODMAN_BIN="$ENGINE" BACKEND_POSTGRES_IMAGE="$compose_pg_img" \
+  bash scripts/backend-lifecycle provision >/dev/null
+expect_tls
+expect_refused "a plaintext connection" 'no encryption' disable "$WORK/runtime/tls/db-ca.crt"
+expect_refused "an untrusted CA" 'certificate verify failed' verify-full "$WORK/runtime/nats/ca.crt"
+
+# Renewal needs a reload only; the data directory keeps its own pg_hba.conf.
+bash deploy/postgres-pki.sh renew "$WORK/runtime" "${INSTANCE}-postgres" >/dev/null
+"$ENGINE" kill --signal HUP "${INSTANCE}-postgres" >/dev/null
+want=$(openssl x509 -in "$WORK/runtime/postgres/server.crt" -noout -serial)
+for _ in $(seq 1 20); do [[ "$(served_serial)" == "$want" ]] && break; sleep 0.5; done
+[[ "$(served_serial)" == "$want" ]] || { echo "FAIL: renewed certificate not served after SIGHUP" >&2; exit 1; }
+expect_tls
+echo "[RUNTIME] Bundled PostgreSQL TLS (verify-full, plaintext refused, renewal by reload): PASS"

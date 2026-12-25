@@ -83,6 +83,10 @@ Label=io.booeluo.instance={instance}
 
 
 def render_postgres(instance: str, image: str, runtime_dir: str) -> str:
+    # The key is root:root 0640 inside the rootless container (see
+    # deploy/postgres-pki.sh), so the server reads it through group 0. The hba
+    # file is rebuilt at every start: it also covers existing data volumes, and
+    # without a "host" line every unencrypted network connection is refused.
     return f"""[Unit]
 Description=Booeluo Backend PostgreSQL/pgvector ({instance})
 After={instance}-internal-network.service
@@ -100,15 +104,17 @@ Tmpfs=/tmp:rw,noexec,nosuid,nodev,size=64m
 Tmpfs=/run/postgresql:rw,noexec,nosuid,nodev,size=32m
 Volume={instance}-postgres.volume:/var/lib/postgresql:Z,U
 Volume={runtime_dir}/db:/run/secrets/db:ro,Z
+Volume={runtime_dir}/postgres:/run/secrets/postgres:ro,Z
 Environment=POSTGRES_USER=booeluo_processing
 Environment=POSTGRES_DB=booeluo_processing
 Environment=POSTGRES_PASSWORD_FILE=/run/secrets/db/postgres_password
+Exec=-ec '{{ echo "local all all trust"; echo "hostssl all all all scram-sha-256"; }} > /tmp/pg_hba.conf && exec docker-entrypoint.sh postgres -c hba_file=/tmp/pg_hba.conf -c ssl=on -c ssl_cert_file=/run/secrets/postgres/server.crt -c ssl_key_file=/run/secrets/postgres/server.key'
 HealthCmd=pg_isready -h 127.0.0.1 -p 5432 -U booeluo_processing -d booeluo_processing
 HealthInterval=5s
 HealthTimeout=3s
 HealthRetries=12
 HealthStartPeriod=30s
-PodmanArgs=--shm-size=256m --memory=1g --pids-limit=512 --cpus=2.0
+PodmanArgs=--entrypoint=/bin/sh --group-add=0 --shm-size=256m --memory=1g --pids-limit=512 --cpus=2.0
 Label=io.booeluo.managed=true
 Label=io.booeluo.service=booeluo-backend
 Label=io.booeluo.instance={instance}
@@ -223,9 +229,21 @@ def render_role(
         f"Volume={runtime_dir}/secrets:/run/secrets:ro,Z",
         f"Volume={runtime_dir}/tls:/run/tls:ro,Z",
     ])
+    if bundled_nats and role != "api":
+        # deploy/nats/nats-server.conf maps each role's certificate subject to
+        # its own ACL (verify_and_map), so roles cannot share one identity.
+        # Each container receives only its own pair (deploy/nats-pki.sh).
+        for ext in ("crt", "key"):
+            lines.append(f"Volume={runtime_dir}/nats/{role}.{ext}:/run/nats-client/tls.{ext}:ro,Z")
+        lines.append("Environment=BOOELUO_NATS_TLS_CERT_FILE=/run/nats-client/tls.crt")
+        lines.append("Environment=BOOELUO_NATS_TLS_KEY_FILE=/run/nats-client/tls.key")
+    if role == "worker-embedding":
+        # The fixture root is mandatory but only serves registered test
+        # fixtures: an empty read-only directory is the standalone default.
+        lines.append("Tmpfs=/var/lib/booeluo/fixtures:ro,noexec,nosuid,nodev,size=1m,mode=0555")
     if is_api:
         lines.append(f"Volume={instance}-staging.volume:/var/lib/booeluo/staging:Z")
-    elif role == "worker-embedding":
+    elif role in ("worker-embedding", "worker-ingestion"):
         lines.append(f"Volume={instance}-staging.volume:/var/lib/booeluo/staging:ro,Z")
     if mounts_artifacts:
         mode = "Z" if role == "worker-attributes" else "ro,Z"
@@ -246,7 +264,8 @@ def render_role(
             lines.append(f"Environment=BOOELUO_FEDERATION_CORE_PROXY_URL={proxy_url}")
 
     lines.extend([
-        "HealthCmd=/app -healthcheck",
+        # Exec form: the role images are built from scratch and have no shell.
+        'HealthCmd=["/app","-healthcheck"]',
         "HealthInterval=10s",
         "HealthTimeout=8s",
         "HealthRetries=3",

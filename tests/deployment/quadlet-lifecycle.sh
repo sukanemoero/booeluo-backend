@@ -9,6 +9,7 @@ work="$(mktemp -d)"
 trap 'rm -rf -- "$work"' EXIT
 
 mkdir -p "$work/bin" "$work/quadlet-dest" "$work/runtime/secrets" "$work/runtime/tls"
+chmod 700 "$work/runtime"
 cfg_file="$work/booeluo.yaml"
 printf 'log:\n  level: info\n' > "$cfg_file"
 
@@ -132,6 +133,46 @@ rmdir "$work/quadlet-dest/booeluo-backend"
 run_lc install-quadlets "$out_native" >/dev/null
 [[ -L "$work/quadlet-dest/booeluo-backend" ]]
 
+# The bundled PostgreSQL is TLS-only: no command starts anything without a
+# valid certificate for its host name.
+pki=(bash deploy/postgres-pki.sh)
+refused() { # DESCRIPTION EXPECTED_MESSAGE
+  local cmd
+  for cmd in provision migrate up restart; do
+    : > "$log"
+    if run_lc "$cmd" >/dev/null 2>"$work/tls.err"; then
+      echo "FAIL: $cmd accepted $1" >&2; exit 1
+    fi
+    grep -q "$2" "$work/tls.err" || { echo "FAIL: $cmd, $1: unclear message" >&2; cat "$work/tls.err" >&2; exit 1; }
+    [[ ! -s "$log" ]] || { echo "FAIL: $cmd acted despite $1" >&2; exit 1; }
+  done
+}
+refused "a missing certificate" 'postgres-pki.sh init'
+BACKEND_BUNDLED_POSTGRES=false run_lc up >/dev/null
+"${pki[@]}" init "$work/runtime" other-postgres >/dev/null
+refused "a certificate for another host" 'not valid for host booeluo-backend-postgres'
+"${pki[@]}" renew "$work/runtime" >/dev/null
+chmod 644 "$work/runtime/postgres/server.key"
+refused "a world-readable key" 'mode 640'
+chmod 640 "$work/runtime/postgres/server.key"
+cp "$work/runtime/tls/db-ca.crt" "$work/db-ca.crt"
+openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -subj /CN=other -days 1 \
+  -keyout /dev/null -out "$work/runtime/tls/db-ca.crt" 2>/dev/null
+refused "a certificate of another CA" 'not issued by'
+cp "$work/db-ca.crt" "$work/runtime/tls/db-ca.crt"
+
+# init never overwrites; renew keeps the CA and needs its key.
+before=$(cat "$work/runtime/postgres/server.crt" "$work/runtime/postgres-ca/ca.crt" | sha256sum)
+"${pki[@]}" init "$work/runtime" >/dev/null
+[[ "$(cat "$work/runtime/postgres/server.crt" "$work/runtime/postgres-ca/ca.crt" | sha256sum)" == "$before" ]]
+[[ "$(stat -c %a "$work/runtime/postgres-ca/ca.key")" == 600 ]]
+mv "$work/runtime/postgres-ca/ca.key" "$work/offline-ca.key"
+if "${pki[@]}" renew "$work/runtime" >/dev/null 2>&1; then
+  echo "FAIL: renew without the CA key" >&2; exit 1
+fi
+"${pki[@]}" check "$work/runtime"
+[[ -z "$(find "$work/runtime" -name '.postgres-pki.*')" ]]
+
 : > "$log"
 run_lc up >/dev/null
 ! grep -q 'provision\|migrate' "$log" || { echo "FAIL: routine up triggered provision/migrate" >&2; exit 1; }
@@ -144,8 +185,35 @@ grep -q 'systemctl --user stop booeluo-backend-api.service' "$log"
 
 # Explicit migrate runs separately and read-only/non-root.
 : > "$log"
+if run_lc migrate >/dev/null 2>"$work/migrate.err"; then
+  echo "FAIL: migrate ran without the NATS provisioner identity" >&2; exit 1
+fi
+grep -q 'nats-pki.sh init' "$work/migrate.err"
+[[ ! -s "$log" ]]
+mkdir -p "$work/runtime/nats" "$work/runtime/db"
+touch "$work/runtime/nats/provision.crt" "$work/runtime/nats/provision.key" "$work/runtime/db/postgres_migrator_password"
 run_lc migrate >/dev/null
 grep -q 'podman run --rm --read-only --user=65532:65532 --cap-drop=ALL --security-opt=no-new-privileges' "$log"
+# ... as the provisioner and the migration login, and really provisions JetStream.
+grep -q -- 'processing-migrate:local -provision-nats -seed-profiles$' "$log"
+grep -q -- "$work/runtime/nats/provision.key:/run/nats-client/tls.key:ro,Z" "$log"
+grep -q -- '-e BOOELUO_NATS_TLS_CERT_FILE=/run/nats-client/tls.crt' "$log"
+grep -q -- '-e BOOELUO_POSTGRES_USER=booeluo_migrator' "$log"
+# External services keep the identities of the operator's configuration.
+: > "$log"
+BACKEND_BUNDLED_POSTGRES=false BACKEND_BUNDLED_NATS=false run_lc migrate >/dev/null
+grep -q -- '-provision-nats' "$log"
+! grep -q 'nats-client\|booeluo_migrator' "$log" || { echo "FAIL: external identities overridden" >&2; exit 1; }
+
+# Provisioning mounts its SQL and reads the passwords where db/ is mounted.
+: > "$log"
+run_lc provision >/dev/null
+grep -q -- '/deploy/postgres/provision.sql:/provision.sql:ro,Z' "$log"
+grep -q -- '-e PROVISION_HOST=booeluo-backend-postgres -e PGSSLMODE=verify-full -e PGSSLROOTCERT=/run/tls/db-ca.crt' "$log"
+grep -q -- "$work/runtime/tls/db-ca.crt:/run/tls/db-ca.crt:ro,z" "$log"
+for f in ADMIN:postgres_password MIGRATOR:postgres_migrator_password APP:postgres_app_password; do
+  grep -q -- "-e PROVISION_${f%%:*}_PASSWORD_FILE=/run/secrets/db/${f#*:}" "$log"
+done
 
 run_lc uninstall-quadlets >/dev/null
 [[ ! -e "$work/quadlet-dest/booeluo-backend" ]]

@@ -82,6 +82,14 @@ class RenderQuadletsTests(unittest.TestCase):
             self.assertNotIn("AddCapability=", pg)
             self.assertIn("NoNewPrivileges=true\n", pg)
             self.assertIn("Volume=booeluo-backend-postgres.volume:/var/lib/postgresql:Z,U\n", pg)
+            # TLS only: no "host" (plaintext) rule, key readable through group 0.
+            self.assertIn("Volume=/tmp/booeluo-test/runtime/postgres:/run/secrets/postgres:ro,Z\n", pg)
+            self.assertIn("--group-add=0 ", pg)
+            self.assertIn("-c ssl=on ", pg)
+            self.assertIn("-c hba_file=/tmp/pg_hba.conf ", pg)
+            self.assertIn('"hostssl all all all scram-sha-256"', pg)
+            self.assertNotRegex(pg, r"\bhost(nossl)? all")
+            self.assertNotIn("postgres-ca", pg)
             self.assertNotIn("PublishPort=", pg)
             self.assertNotIn("podman.sock", pg)
             self.assertNotIn("docker.sock", pg)
@@ -128,6 +136,70 @@ class RenderQuadletsTests(unittest.TestCase):
             self.assertEqual(res.returncode, 0, res.stderr)
             self.assertFalse((out_none / "booeluo-backend-postgres.container").exists())
             self.assertFalse((out_none / "booeluo-backend-nats.container").exists())
+
+    def test_bundled_nats_gives_each_role_only_its_own_identity(self) -> None:
+        """nats-server.conf maps every certificate subject to its own ACL."""
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp) / "units"
+            self.assertEqual(run_renderer(out).returncode, 0)
+            conf = (ROOT / "deploy/nats/nats-server.conf").read_text(encoding="utf-8")
+            for role in ALL_ROLES:
+                unit = (out / f"booeluo-backend-{role}.container").read_text(encoding="utf-8")
+                pairs = [line for line in unit.splitlines() if "/runtime/nats/" in line]
+                if role == "api":
+                    self.assertEqual(pairs, [])
+                    continue
+                self.assertEqual(pairs, [
+                    f"Volume=/tmp/booeluo-test/runtime/nats/{role}.{ext}:/run/nats-client/tls.{ext}:ro,Z"
+                    for ext in ("crt", "key")
+                ])
+                self.assertIn("Environment=BOOELUO_NATS_TLS_CERT_FILE=/run/nats-client/tls.crt\n", unit)
+                self.assertIn("Environment=BOOELUO_NATS_TLS_KEY_FILE=/run/nats-client/tls.key\n", unit)
+                self.assertIn(f"CN=nats_{role.replace('-', '_')},O=booeluo-local", conf)
+
+            # An external NATS keeps the identity of the operator's YAML.
+            ext_out = Path(tmp) / "external"
+            self.assertEqual(run_renderer(ext_out, "--no-bundled-nats").returncode, 0)
+            unit = (ext_out / "booeluo-backend-outbox.container").read_text(encoding="utf-8")
+            self.assertNotIn("nats-client", unit)
+
+    def test_role_health_command_needs_no_shell(self) -> None:
+        """A plain string becomes CMD-SHELL, which the scratch images cannot run."""
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp) / "units"
+            self.assertEqual(run_renderer(out).returncode, 0)
+            for role in ALL_ROLES:
+                unit = (out / f"booeluo-backend-{role}.container").read_text(encoding="utf-8")
+                self.assertIn('HealthCmd=["/app","-healthcheck"]\n', unit)
+
+    def test_worker_input_mounts(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp) / "units"
+            self.assertEqual(run_renderer(out).returncode, 0)
+
+            def unit(role: str) -> str:
+                return (out / f"booeluo-backend-{role}.container").read_text(encoding="utf-8")
+
+            staging = "Volume=booeluo-backend-staging.volume:/var/lib/booeluo/staging"
+            self.assertIn(f"{staging}:Z\n", unit("api"))
+            for role in ("worker-embedding", "worker-ingestion"):
+                self.assertIn(f"{staging}:ro,Z\n", unit(role))
+            for role in ("worker-vision", "worker-metadata", "worker-attributes", "outbox", "coordinator"):
+                self.assertNotIn(staging, unit(role))
+            self.assertIn("Tmpfs=/var/lib/booeluo/fixtures:ro,", unit("worker-embedding"))
+
+    def test_integrated_example_is_fail_closed_and_matches_mounts(self) -> None:
+        example = (ROOT / "deploy/config/booeluo.integrated.example.yaml").read_text(encoding="utf-8")
+        for line in (
+            "    require_client_cert: true",
+            "    client_ca_file: /run/tls/ca.crt",
+            "    healthcheck_cert_file: /run/tls/workload.crt",
+            "  listen_address: 127.0.0.1:9100",
+            "  fixture_root: /var/lib/booeluo/fixtures",
+            "    staging_root: /var/lib/booeluo/staging",
+            "  artifact_root: /var/lib/booeluo/artifacts",
+        ):
+            self.assertIn(line + "\n", example)
 
     def test_explicit_proxy_validation(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

@@ -331,6 +331,8 @@ func applyEnv(cfg *Config, lookup func(string) (string, bool)) error {
 		{"API_TLS_KEY_FILE", str(&cfg.API.TLS.KeyFile)},
 		{"API_TLS_CLIENT_CA_FILE", str(&cfg.API.TLS.ClientCAFile)},
 		{"API_TLS_REQUIRE_CLIENT_CERT", boolean(&cfg.API.TLS.RequireClientCert)},
+		{"API_TLS_HEALTHCHECK_CERT_FILE", str(&cfg.API.TLS.HealthcheckCertFile)},
+		{"API_TLS_HEALTHCHECK_KEY_FILE", str(&cfg.API.TLS.HealthcheckKeyFile)},
 		{"API_TLS_DIR", str(&cfg.API.TLS.Dir)},
 		{"API_MAX_BODY_BYTES", integer64(&cfg.API.MaxBodyBytes)},
 		{"API_READ_HEADER_TIMEOUT", duration(&cfg.API.ReadHeaderTimeout)},

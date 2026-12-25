@@ -258,6 +258,9 @@ func serve(ctx context.Context, cfg *config.Config, log *slog.Logger) (err error
 	ho := attributes.Options{Policy: attributes.DefaultPolicy(), MaxInputBytes: w.MaxInputBytes, Logger: log}
 	var arts *artifactfs.Store
 	if root := cfg.Attributes.ArtifactRoot; root != "" {
+		if err := config.CheckDir("attributes.artifact_root", root, "a writable volume for image derivatives"); err != nil {
+			return fmt.Errorf("open artifact root: %w", err)
+		}
 		arts, err = artifactfs.Open(root)
 		if err != nil {
 			return fmt.Errorf("open artifact root: %w", err)

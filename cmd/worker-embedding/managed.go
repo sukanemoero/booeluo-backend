@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 
@@ -27,6 +28,8 @@ import (
 func startManagedP2(ctx context.Context,cfg *config.Config,pool *pgxpool.Pool,conn *natsjs.Conn,profiles *postgres.ProfileStore,
 	opts worker.Options,log *slog.Logger)(*p2Runtimes,error){
 	if err:=aiwire.CheckManagedRoutes(cfg);err!=nil{return nil,err}
+	if cfg.Providers.ArtifactRoot==""{return nil,errors.New("providers.artifact_root is required when providers.managed.enabled is true (embed_image reads stored derivatives)")}
+	if err:=config.CheckDir("providers.artifact_root",cfg.Providers.ArtifactRoot,"the derivative store written by worker-attributes");err!=nil{return nil,fmt.Errorf("open artifact root: %w",err)}
 	managed,err:=aiwire.OpenManaged(cfg.Providers,pool,log)
 	if err!=nil{return nil,err}
 	if managed==nil{return nil,fmt.Errorf("managed runtime is disabled")}
