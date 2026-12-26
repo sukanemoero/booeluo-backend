@@ -255,6 +255,20 @@ func (s *Server) redeemJobExecutionSnapshot(w http.ResponseWriter, r *http.Reque
 	if rawSubject == "" {
 		rawSubject = strings.TrimSpace(r.Header.Get("X-Core-Delegation-Token"))
 	}
+	// Enforce strict subject/issuer equivalence in integrated mode so a caller
+	// cannot redeem an execution grant on behalf of a different Backend principal.
+	if s.opts.AuthMode == federation.AuthModeIntegrated && s.opts.CoreTokenVerifier != nil && p != nil && p.name != "" {
+		coreClaims, err := s.opts.CoreTokenVerifier.VerifyAccessToken(r.Context(), rawSubject)
+		if err != nil {
+			s.writeError(w, r, errUnauthorized)
+			return
+		}
+		coreKey, err := coreClaims.PrincipalKey()
+		if err != nil || coreKey != p.name {
+			s.writeError(w, r, errForbidden)
+			return
+		}
+	}
 	stored, err := s.st.ExecutionCoordinator.AcquireSnapshot(r.Context(), execution.AcquireRequest{
 		JobID:          job.ID,
 		CoreResourceID: req.CoreResourceID,

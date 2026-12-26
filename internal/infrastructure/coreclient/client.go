@@ -619,50 +619,14 @@ func (c *Client) VerifyConnectionCredentialBinding(ctx context.Context, resource
 		return false, fmt.Errorf("%w: core resource HTTP %d", federation.ErrCoreUnavailable, resp.StatusCode)
 	}
 	var res struct {
-		Kind             string `json:"kind"`
-		CredentialRef    string `json:"credential_ref"`
-		ActiveRevisionID *int64 `json:"active_revision_id"`
+		Kind          string `json:"kind"`
+		CredentialRef string `json:"credential_ref"`
 	}
 	if err := json.NewDecoder(io.LimitReader(resp.Body, maxCapabilitiesBytes)).Decode(&res); err != nil {
 		return false, fmt.Errorf("%w: decode resource summary", federation.ErrCoreUnavailable)
 	}
-	if res.Kind != "connection" {
+	if res.Kind != "connection" || res.CredentialRef == "" {
 		return false, nil
 	}
-	wantRef := "security:" + credName
-	if res.CredentialRef != "" {
-		return res.CredentialRef == wantRef, nil
-	}
-	// Fail closed for drafts or connections without an authoritative Core-owned
-	// credential_ref binding. Never return true just because active_revision_id is nil.
-	if res.ActiveRevisionID == nil || *res.ActiveRevisionID < 1 {
-		return false, nil
-	}
-
-	revURL := fmt.Sprintf("%s/core/v1/resources/%d/revisions/%d?view=editor", c.baseURL, resourceID, *res.ActiveRevisionID)
-	revReq, err := http.NewRequestWithContext(ctx, http.MethodGet, revURL, nil)
-	if err != nil {
-		return false, err
-	}
-	revReq.Header.Set("Authorization", "Bearer "+coreBearer.Reveal())
-	revReq.Header.Set("Accept", "application/json")
-	revResp, err := c.client.Do(revReq)
-	if err != nil {
-		return false, fmt.Errorf("%w: core revision lookup failed", federation.ErrCoreUnavailable)
-	}
-	defer revResp.Body.Close()
-	if revResp.StatusCode == http.StatusUnauthorized || revResp.StatusCode == http.StatusForbidden || revResp.StatusCode == http.StatusNotFound {
-		return false, nil
-	}
-	if revResp.StatusCode != http.StatusOK {
-		return false, fmt.Errorf("%w: core revision HTTP %d", federation.ErrCoreUnavailable, revResp.StatusCode)
-	}
-	var rev struct {
-		Settings map[string]any `json:"settings"`
-	}
-	if err := json.NewDecoder(io.LimitReader(revResp.Body, maxSnapshotBytes)).Decode(&rev); err != nil {
-		return false, fmt.Errorf("%w: decode revision editor projection", federation.ErrCoreUnavailable)
-	}
-	boundRef, _ := rev.Settings["credential_ref"].(string)
-	return boundRef == wantRef, nil
+	return res.CredentialRef == "security:"+credName, nil
 }

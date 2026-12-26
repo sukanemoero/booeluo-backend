@@ -42,23 +42,28 @@ import (
 	"flag"
 	"fmt"
 	"log/slog"
+	"net/http"
 	"os"
 	"os/signal"
 	"syscall"
 	"time"
 
 	"github.com/sukanemoero/booeluo-backend/internal/core/config"
+	"github.com/sukanemoero/booeluo-backend/internal/core/federation"
 	corehealth "github.com/sukanemoero/booeluo-backend/internal/core/health"
 	coreheartbeat "github.com/sukanemoero/booeluo-backend/internal/core/heartbeat"
 	"github.com/sukanemoero/booeluo-backend/internal/core/jobs"
 	"github.com/sukanemoero/booeluo-backend/internal/core/lifecycle"
 	"github.com/sukanemoero/booeluo-backend/internal/core/logging"
 	"github.com/sukanemoero/booeluo-backend/internal/core/secrets"
+	"github.com/sukanemoero/booeluo-backend/internal/infrastructure/aiendpoint"
 	"github.com/sukanemoero/booeluo-backend/internal/infrastructure/coreclient"
 	"github.com/sukanemoero/booeluo-backend/internal/infrastructure/fixturefs"
 	"github.com/sukanemoero/booeluo-backend/internal/infrastructure/natsjs"
 	"github.com/sukanemoero/booeluo-backend/internal/infrastructure/peertls"
 	"github.com/sukanemoero/booeluo-backend/internal/infrastructure/postgres"
+	"github.com/sukanemoero/booeluo-backend/internal/infrastructure/securityclient"
+	"github.com/sukanemoero/booeluo-backend/internal/modules/aiwire"
 	"github.com/sukanemoero/booeluo-backend/internal/modules/embedding"
 	"github.com/sukanemoero/booeluo-backend/internal/modules/embedding/mock"
 	"github.com/sukanemoero/booeluo-backend/internal/modules/execution"
@@ -252,8 +257,9 @@ func serve(ctx context.Context, cfg *config.Config, log *slog.Logger) (err error
 	}
 
 	var embedInput embedding.Input = inputs
+	var coreClient *coreclient.Client
 	if cfg.Federation.Core.Enabled {
-		coreClient, err := coreclient.New(coreclient.Config{
+		cc, err := coreclient.New(coreclient.Config{
 			BaseURL: cfg.Federation.Core.BaseURL,
 			Transport: peertls.Config{
 				Mode:       cfg.Federation.Core.Transport.TransportMode(),
@@ -267,6 +273,7 @@ func serve(ctx context.Context, cfg *config.Config, log *slog.Logger) (err error
 		if err != nil {
 			return fmt.Errorf("federation core client: %w", err)
 		}
+		coreClient = cc
 		embedInput = &execution.CoreOriginalInput{
 			Fallback: inputs,
 			Core:     coreClient,
@@ -283,9 +290,73 @@ func serve(ctx context.Context, cfg *config.Config, log *slog.Logger) (err error
 	}
 
 	steps := postgres.NewStepStore(pool)
-	h, err := embedding.New(postgres.NewAssetStore(pool), profiles, steps, embedInput, embedder, log)
+	assetStore := postgres.NewAssetStore(pool)
+	baseHandler, err := embedding.New(assetStore, profiles, steps, embedInput, embedder, log)
 	if err != nil {
 		return err
+	}
+	var h worker.Handler = baseHandler
+	if cfg.Federation.IsIntegrated() || coreClient != nil {
+		snapshotStore := postgres.NewCoreSnapshotStore(pool)
+		var snapshotCreds *execution.SnapshotCredentialResolver
+		if cfg.Federation.OpenBao.Enabled {
+			bao, err := securityclient.NewOpenBaoClient(securityclient.OpenBaoConfig{
+				Address:     cfg.Federation.OpenBao.Address,
+				CertMount:   cfg.Federation.OpenBao.CertMount,
+				CertRole:    cfg.Federation.OpenBao.CertRole,
+				KVMount:     cfg.Federation.OpenBao.KVMount,
+				KVPrefix:    cfg.Federation.OpenBao.KVPrefix,
+				SecretKey:   cfg.Federation.OpenBao.SecretKey,
+				AllowedRefs: cfg.Federation.OpenBao.AllowedRefs,
+				Transport: peertls.Config{
+					Mode:              cfg.Federation.OpenBao.Transport.TransportMode(),
+					ProxyURL:          cfg.Federation.OpenBao.Transport.ProxyURL,
+					CAFile:            cfg.Federation.OpenBao.Transport.CAFile,
+					CertFile:          cfg.Federation.OpenBao.Transport.CertFile,
+					KeyFile:           cfg.Federation.OpenBao.Transport.KeyFile,
+					ServerName:        cfg.Federation.OpenBao.Transport.ServerName,
+					RequiredSPIFFESAN: cfg.Federation.Delegation.RequiredSPIFFESAN,
+				},
+			})
+			if err != nil {
+				return fmt.Errorf("worker-embedding openbao client: %w", err)
+			}
+			snapshotCreds, err = execution.NewSnapshotCredentialResolver(snapshotStore, bao)
+			if err != nil {
+				return fmt.Errorf("worker-embedding snapshot credential resolver: %w", err)
+			}
+		}
+		var gate *execution.DispatchGate
+		if coreClient != nil {
+			gate = execution.NewDispatchGate(snapshotStore, coreClient, embeddingJobCanceler{store: postgres.NewJobStore(pool)})
+		}
+		pol, err := aiendpoint.NewDynamic(aiendpoint.DynamicOptions{AllowPublicHTTPS: true})
+		if err != nil {
+			return fmt.Errorf("worker-embedding dynamic endpoint policy: %w", err)
+		}
+		corePool := execution.NewCoreClientPool(gate, pol)
+		defer corePool.Close()
+		h = &aiwire.CoreStep{
+			Name:       jobs.P0EmbeddingStep,
+			Binding:    "embedding",
+			Integrated: cfg.Federation.IsIntegrated(),
+			Gate:       gate,
+			Resolver:   snapshotCreds,
+			Pool:       corePool,
+			BuildCore: func(_ context.Context, snap federation.StoredSnapshot, creds map[string]federation.SecretMaterial, httpClient *http.Client) (worker.Handler, error) {
+				rb, err := aiwire.ResolveSnapshotBinding(snap, "embedding", creds, httpClient, log)
+				if err != nil {
+					return nil, err
+				}
+				_, _, err = aiwire.BuildCoreEmbeddingAdapter(rb, embedder.Profile().Dimension)
+				if err != nil {
+					return nil, err
+				}
+				return embedding.New(assetStore, profiles, steps, embedInput, embedder, log)
+			},
+			Next: baseHandler,
+		}
+		log.Info("worker-embedding Core snapshot gate enabled", "integrated", cfg.Federation.IsIntegrated())
 	}
 	rt, err := worker.New(src, steps, postgres.NewJobStore(pool), h, opts)
 	if err != nil {
@@ -416,4 +487,11 @@ func verifyProfile(ctx context.Context, profiles profileGetter, want jobs.Profil
 // backoff (30s), plus a minute.
 func workerLiveness(w config.WorkerConfig) time.Duration {
 	return w.FetchMaxWait + w.HandlerTimeout + 4*w.StoreTimeout + 30*time.Second + time.Minute
+}
+
+type embeddingJobCanceler struct{ store *postgres.JobStore }
+
+func (a embeddingJobCanceler) RequestCancel(ctx context.Context, jobID string) error {
+	_, err := a.store.RequestCancel(ctx, jobID)
+	return err
 }
