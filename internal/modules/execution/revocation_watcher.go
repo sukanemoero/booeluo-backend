@@ -4,6 +4,7 @@ import (
 	"context"
 	"strconv"
 	"sync"
+	"time"
 
 	"github.com/sukanemoero/booeluo-backend/internal/infrastructure/coreclient"
 )
@@ -75,4 +76,20 @@ func (w *RevocationWatcher) PollOnce(ctx context.Context) (int, error) {
 	}
 	w.mu.Unlock()
 	return cancelled, nil
+}
+
+// Run polls Core's authorization outbox until ctx is canceled. Transient poll
+// errors are ignored because DispatchGate remains fail-closed on every
+// outbound provider request.
+func (w *RevocationWatcher) Run(ctx context.Context) error {
+	ticker := time.NewTicker(2 * time.Second)
+	defer ticker.Stop()
+	for {
+		_, _ = w.PollOnce(ctx)
+		select {
+		case <-ctx.Done():
+			return nil
+		case <-ticker.C:
+		}
+	}
 }

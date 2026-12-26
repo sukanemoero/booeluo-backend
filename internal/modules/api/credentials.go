@@ -8,10 +8,39 @@ import (
 	"io"
 	"net/http"
 	"regexp"
+	"strconv"
 	"strings"
 
+	"github.com/sukanemoero/booeluo-backend/internal/core/secrets"
 	"github.com/sukanemoero/booeluo-backend/internal/infrastructure/securityclient"
 )
+
+func (s *Server) authorizeCredentialResource(w http.ResponseWriter, r *http.Request, p *principal) bool {
+	resHeader := strings.TrimSpace(r.Header.Get("X-Core-Resource-Id"))
+	coreTokHeader := strings.TrimSpace(r.Header.Get("X-Core-Bearer-Token"))
+	if resHeader != "" && coreTokHeader != "" && s.st.CoreMedia != nil {
+		resID, err := strconv.ParseInt(resHeader, 10, 64)
+		if err != nil || resID < 1 {
+			s.writeJSON(w, r, http.StatusBadRequest, map[string]string{"error": "invalid_core_resource_id"})
+			return false
+		}
+		ok, err := s.st.CoreMedia.VerifyResourceEdit(r.Context(), resID, secrets.New(coreTokHeader))
+		if err != nil {
+			s.writeJSON(w, r, http.StatusServiceUnavailable, map[string]string{"error": "core_authz_unavailable"})
+			return false
+		}
+		if !ok {
+			s.writeJSON(w, r, http.StatusForbidden, map[string]string{"error": "resource_permission_denied"})
+			return false
+		}
+		return true
+	}
+	if p != nil && p.admin {
+		return true
+	}
+	s.writeJSON(w, r, http.StatusForbidden, map[string]string{"error": "resource_permission_denied"})
+	return false
+}
 
 // OpenBaoCredentialBroker exposes strictly write-only, metadata, and version
 // destroy operations against OpenBao KV v2. Raw secret values are never
@@ -33,7 +62,10 @@ type credentialWriteRequest struct {
 	ClientKeyPEM  string `json:"client_key_pem,omitempty"`
 }
 
-func (s *Server) uploadCredential(w http.ResponseWriter, r *http.Request, _ *principal) {
+func (s *Server) uploadCredential(w http.ResponseWriter, r *http.Request, p *principal) {
+	if !s.authorizeCredentialResource(w, r, p) {
+		return
+	}
 	if s.st.OpenBaoCredentials == nil {
 		s.writeJSON(w, r, http.StatusServiceUnavailable, map[string]string{"error": "credential_broker_unavailable"})
 		return
@@ -101,7 +133,10 @@ func (s *Server) uploadCredential(w http.ResponseWriter, r *http.Request, _ *pri
 	})
 }
 
-func (s *Server) credentialMetadata(w http.ResponseWriter, r *http.Request, _ *principal) {
+func (s *Server) credentialMetadata(w http.ResponseWriter, r *http.Request, p *principal) {
+	if !s.authorizeCredentialResource(w, r, p) {
+		return
+	}
 	if s.st.OpenBaoCredentials == nil {
 		s.writeJSON(w, r, http.StatusServiceUnavailable, map[string]string{"error": "credential_broker_unavailable"})
 		return
@@ -119,7 +154,10 @@ func (s *Server) credentialMetadata(w http.ResponseWriter, r *http.Request, _ *p
 	s.writeJSON(w, r, http.StatusOK, meta)
 }
 
-func (s *Server) revokeCredential(w http.ResponseWriter, r *http.Request, _ *principal) {
+func (s *Server) revokeCredential(w http.ResponseWriter, r *http.Request, p *principal) {
+	if !s.authorizeCredentialResource(w, r, p) {
+		return
+	}
 	if s.st.OpenBaoCredentials == nil {
 		s.writeJSON(w, r, http.StatusServiceUnavailable, map[string]string{"error": "credential_broker_unavailable"})
 		return

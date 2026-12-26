@@ -543,3 +543,43 @@ func (c *Client) ListAuthzEvents(ctx context.Context, afterID int64, limit int) 
 	}
 	return out.Items, out.Next, nil
 }
+
+// VerifyResourceEdit checks GET /core/v1/resources/{id}/effective-permissions
+// using the caller's Core bearer token and returns true only if the caller
+// currently holds 'edit' or 'manage' on that exact resource.
+func (c *Client) VerifyResourceEdit(ctx context.Context, resourceID int64, coreBearer secrets.Secret) (bool, error) {
+	if resourceID < 1 || coreBearer.Empty() {
+		return false, federation.ErrUnauthorized
+	}
+	endpoint := fmt.Sprintf("%s/core/v1/resources/%d/effective-permissions", c.baseURL, resourceID)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
+	if err != nil {
+		return false, err
+	}
+	req.Header.Set("Authorization", "Bearer "+coreBearer.Reveal())
+	req.Header.Set("Accept", "application/json")
+
+	resp, err := c.client.Do(req)
+	if err != nil {
+		return false, fmt.Errorf("%w: core effective permissions check failed", federation.ErrCoreUnavailable)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusForbidden || resp.StatusCode == http.StatusNotFound {
+		return false, nil
+	}
+	if resp.StatusCode != http.StatusOK {
+		return false, fmt.Errorf("%w: core effective permissions HTTP %d", federation.ErrCoreUnavailable, resp.StatusCode)
+	}
+	var out struct {
+		EffectivePermissions []string `json:"effective_permissions"`
+	}
+	if err := json.NewDecoder(io.LimitReader(resp.Body, maxCapabilitiesBytes)).Decode(&out); err != nil {
+		return false, fmt.Errorf("%w: decode effective permissions", federation.ErrCoreUnavailable)
+	}
+	for _, p := range out.EffectivePermissions {
+		if p == "edit" || p == "manage" {
+			return true, nil
+		}
+	}
+	return false, nil
+}

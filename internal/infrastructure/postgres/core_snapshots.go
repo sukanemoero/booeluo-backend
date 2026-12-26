@@ -11,6 +11,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/sukanemoero/booeluo-backend/internal/core/federation"
+	"github.com/sukanemoero/booeluo-backend/internal/infrastructure/coreclient"
 )
 
 // CoreSnapshotStore persists immutable Core execution snapshots and durable
@@ -168,4 +169,57 @@ func (s *CoreSnapshotStore) ListAttemptsByJob(ctx context.Context, jobID string)
 		out = append(out, a)
 	}
 	return out, rows.Err()
+}
+
+// FindAffectedJobs returns non-terminal job IDs whose persisted Core execution
+// snapshot references the affected resource or user. It is used by
+// RevocationWatcher to recheck effective permissions and cancel jobs whose
+// 'use' authority has been lost.
+func (s *CoreSnapshotStore) FindAffectedJobs(ctx context.Context, ev coreclient.AuthzEvent) ([]string, error) {
+	if s.pool == nil {
+		return nil, nil
+	}
+	var rows pgx.Rows
+	var err error
+	if ev.ResourceID != nil && *ev.ResourceID > 0 {
+		rows, err = s.pool.Query(ctx, `
+			SELECT s.job_id
+			FROM core_execution_snapshots s
+			JOIN jobs j ON j.id::text = s.job_id
+			WHERE j.state IN ('pending', 'running')
+			  AND (
+			    s.core_resource_id = $1
+			    OR EXISTS (
+			      SELECT 1
+			      FROM jsonb_array_elements(COALESCE(s.snapshot_json->'revisions', '[]'::jsonb)) rev
+			      WHERE (rev->>'resource_id')::bigint = $1
+			    )
+			  )
+			LIMIT 200
+		`, *ev.ResourceID)
+	} else {
+		// For account suspension, unlink, or group membership removal we recheck
+		// active snapshot-backed jobs so group union stays authoritative.
+		rows, err = s.pool.Query(ctx, `
+			SELECT s.job_id
+			FROM core_execution_snapshots s
+			JOIN jobs j ON j.id::text = s.job_id
+			WHERE j.state IN ('pending', 'running')
+			LIMIT 200
+		`)
+	}
+	if err != nil {
+		return nil, fmt.Errorf("postgres: find affected jobs: %w", err)
+	}
+	defer rows.Close()
+
+	var ids []string
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		ids = append(ids, id)
+	}
+	return ids, rows.Err()
 }

@@ -285,9 +285,9 @@ func serve(ctx context.Context, cfg *config.Config, log *slog.Logger) (err error
 		}
 		log.Info("worker-vision Core v1.2 client wired", "core_base_url", cfg.Federation.Core.BaseURL)
 	}
+	var dispatchGate *execution.DispatchGate
 	if snapshotCreds != nil && coreClient != nil {
-		dispatchGate := execution.NewDispatchGate(snapshotStore, coreClient, jobCancelerAdapter{store: postgres.NewJobStore(pool)})
-		_ = dispatchGate
+		dispatchGate = execution.NewDispatchGate(snapshotStore, coreClient, jobCancelerAdapter{store: postgres.NewJobStore(pool)})
 		log.Info("worker-vision authoritative revocation dispatch gate wired")
 	}
 	managed, err := aiwire.OpenManaged(cfg.Providers,pool,log)
@@ -298,7 +298,7 @@ func serve(ctx context.Context, cfg *config.Config, log *slog.Logger) (err error
 	}
 	var prov *aiwire.Runtime
 	profiles:=postgres.NewProfileStore(pool)
-	if cfg.Providers.ConfigFile!="" || managed==nil{
+	if cfg.Providers.ConfigFile!="" || (managed==nil && !cfg.Federation.IsIntegrated()){
 		prov,err=aiwire.Open(startCtx,cfg.Providers,aiwire.PostgresDeps(pool,log),
 			providers.ProfileVision,providers.ProfileRegions,providers.ProfileCompare,providers.ProfileContentRating)
 		if err!=nil{return err}
@@ -332,11 +332,17 @@ func serve(ctx context.Context, cfg *config.Config, log *slog.Logger) (err error
 		return fmt.Errorf("jetstream topology not ready (run migrate -provision-nats): %w", err)
 	}
 	tasks:=[]lifecycle.Task{{Name:"nats-connection",Run:conn.Wait}}
+	if coreClient != nil && dispatchGate != nil {
+		watcher := execution.NewRevocationWatcher(coreClient, snapshotStore, dispatchGate)
+		tasks = append(tasks, lifecycle.Task{Name: "revocation-watcher", Run: watcher.Run})
+	}
 	var progress []corehealth.Checker
-	if managed!=nil{
-		runtimes,err:=managedVisionRuntimes(startCtx,cfg.Vision,pool,conn,arts,prov,managed,opts,log)
+	if managed!=nil || cfg.Federation.IsIntegrated(){
+		runtimes,err:=managedVisionRuntimes(startCtx,cfg.Vision,pool,conn,arts,prov,managed,dispatchGate,snapshotCreds,opts,log)
 		if err!=nil{return err}
-		tasks=append(tasks,lifecycle.Task{Name:"managed-client-maintenance",Run:managed.RunMaintenance},lifecycle.Task{Name:"managed-observation",Run:managed.Observe(string(cfg.Role),instanceID)})
+		if managed!=nil{
+			tasks=append(tasks,lifecycle.Task{Name:"managed-client-maintenance",Run:managed.RunMaintenance},lifecycle.Task{Name:"managed-observation",Run:managed.Observe(string(cfg.Role),instanceID)})
+		}
 		for _,r:=range runtimes{
 			tasks=append(tasks,lifecycle.Task{Name:r.name,Run:r.rt.Run})
 			progress=append(progress,corehealth.Progress(r.health,r.rt.OldestSlotProgress,w.FetchMaxWait+w.HandlerTimeout+4*w.StoreTimeout+90*time.Second,nil))

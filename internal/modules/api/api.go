@@ -191,6 +191,7 @@ type ExecutionCoordinator interface {
 type CoreMediaClient interface {
 	OpenOriginal(ctx context.Context, postID int64, bearerToken secrets.Secret, maxBytes int64) (coreclient.OriginalMedia, error)
 	WriteTagsAdditive(ctx context.Context, postID int64, bearerToken secrets.Secret, body coreclient.AdditiveTagRequest) (coreclient.AdditiveTagResponse, error)
+	VerifyResourceEdit(ctx context.Context, resourceID int64, coreBearer secrets.Secret) (bool, error)
 	SubmitIngestion(ctx context.Context, bearerToken secrets.Secret, idempotencyKey, filename string, fileBytes []byte, tags, rating string) (coreclient.IngestionResponse, error)
 }
 

@@ -68,7 +68,10 @@ func (g *DispatchGate) AuthorizeJobDispatch(ctx context.Context, jobID string) (
 	}
 	snap, err := g.store.GetSnapshotByJob(ctx, jobID)
 	if err != nil {
-		return federation.StoredSnapshot{}, fmt.Errorf("%w: snapshot missing for job %s", ErrExecutionAuthorizationRevoked, jobID)
+		if errors.Is(err, federation.ErrSnapshotNotFound) {
+			return federation.StoredSnapshot{}, fmt.Errorf("%w: %w: job %s", ErrExecutionAuthorizationRevoked, federation.ErrSnapshotNotFound, jobID)
+		}
+		return federation.StoredSnapshot{}, fmt.Errorf("%w: snapshot lookup failed for job %s", ErrExecutionAuthorizationRevoked, jobID)
 	}
 	revIDs := make([]int64, 0, len(snap.Snapshot.Revisions))
 	for _, rev := range snap.Snapshot.Revisions {

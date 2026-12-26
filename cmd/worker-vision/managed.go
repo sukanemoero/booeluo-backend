@@ -20,6 +20,7 @@ import (
 	"github.com/sukanemoero/booeluo-backend/internal/modules/aiwire"
 	"github.com/sukanemoero/booeluo-backend/internal/modules/comparison"
 	"github.com/sukanemoero/booeluo-backend/internal/modules/contentrating"
+	"github.com/sukanemoero/booeluo-backend/internal/modules/execution"
 	"github.com/sukanemoero/booeluo-backend/internal/modules/graph"
 	"github.com/sukanemoero/booeluo-backend/internal/modules/knowledgesvc"
 	"github.com/sukanemoero/booeluo-backend/internal/modules/regions"
@@ -32,7 +33,7 @@ import (
 // exists at startup. A managed job selects the exact version in its plan;
 // an optional legacy runtime continues serving its historical YAML pins.
 func managedVisionRuntimes(ctx context.Context,cfg config.VisionConfig,pool *pgxpool.Pool,conn *natsjs.Conn,arts *artifactfs.Store,
-	legacy *aiwire.Runtime,managed *aiwire.ManagedRuntime,opts worker.Options,log *slog.Logger)([]s4Runtime,error){
+	legacy *aiwire.Runtime,managed *aiwire.ManagedRuntime,gate *execution.DispatchGate,resolver *execution.SnapshotCredentialResolver,opts worker.Options,log *slog.Logger)([]s4Runtime,error){
 	profiles:=postgres.NewProfileStore(pool)
 	attrs:=postgres.NewAttributesStore(pool)
 	rs:=postgres.NewRegionStore(pool)
@@ -103,7 +104,10 @@ func managedVisionRuntimes(ctx context.Context,cfg config.VisionConfig,pool *pgx
 			old,err=v.build(legacy)
 			if err!=nil{return nil,err}
 		}
-		h:=&aiwire.ManagedStep{Name:v.step,Binding:v.binding,Runtime:managed,Legacy:old,Build:v.build}
+		h := worker.Handler(&aiwire.ManagedStep{Name:v.step,Binding:v.binding,Runtime:managed,Legacy:old,Build:v.build})
+		if gate != nil {
+			h = &aiwire.CoreStep{Name: v.step, Gate: gate, Resolver: resolver, Next: h}
+		}
 		if err:=start(v.step+"-runtime",v.health,v.durable,h);err!=nil{return nil,err}
 	}
 	search,err:=knowledgesvc.NewPostgres(pool,knowledgesvc.Ports{},semantic.DefaultPolicy(),graph.Options{})
