@@ -583,3 +583,77 @@ func (c *Client) VerifyResourceEdit(ctx context.Context, resourceID int64, coreB
 	}
 	return false, nil
 }
+
+// VerifyConnectionCredentialBinding verifies that:
+//  1. resourceID is a Core resource of kind "connection",
+//  2. the caller holds "edit" or "manage" on that resource, and
+//  3. if the connection has an active revision, its credential_ref matches
+//     "security:<credName>" (preventing cross-connection secret overwrites).
+func (c *Client) VerifyConnectionCredentialBinding(ctx context.Context, resourceID int64, credName string, coreBearer secrets.Secret) (bool, error) {
+	if resourceID < 1 || credName == "" || coreBearer.Empty() {
+		return false, federation.ErrUnauthorized
+	}
+	hasEdit, err := c.VerifyResourceEdit(ctx, resourceID, coreBearer)
+	if err != nil || !hasEdit {
+		return false, err
+	}
+
+	resURL := fmt.Sprintf("%s/core/v1/resources/%d", c.baseURL, resourceID)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, resURL, nil)
+	if err != nil {
+		return false, err
+	}
+	req.Header.Set("Authorization", "Bearer "+coreBearer.Reveal())
+	req.Header.Set("Accept", "application/json")
+	resp, err := c.client.Do(req)
+	if err != nil {
+		return false, fmt.Errorf("%w: core resource lookup failed", federation.ErrCoreUnavailable)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusForbidden || resp.StatusCode == http.StatusNotFound {
+		return false, nil
+	}
+	if resp.StatusCode != http.StatusOK {
+		return false, fmt.Errorf("%w: core resource HTTP %d", federation.ErrCoreUnavailable, resp.StatusCode)
+	}
+	var res struct {
+		Kind             string `json:"kind"`
+		ActiveRevisionID *int64 `json:"active_revision_id"`
+	}
+	if err := json.NewDecoder(io.LimitReader(resp.Body, maxCapabilitiesBytes)).Decode(&res); err != nil {
+		return false, fmt.Errorf("%w: decode resource summary", federation.ErrCoreUnavailable)
+	}
+	if res.Kind != "connection" {
+		return false, nil
+	}
+	if res.ActiveRevisionID == nil || *res.ActiveRevisionID < 1 {
+		return true, nil
+	}
+
+	revURL := fmt.Sprintf("%s/core/v1/resources/%d/revisions/%d?view=editor", c.baseURL, resourceID, *res.ActiveRevisionID)
+	revReq, err := http.NewRequestWithContext(ctx, http.MethodGet, revURL, nil)
+	if err != nil {
+		return false, err
+	}
+	revReq.Header.Set("Authorization", "Bearer "+coreBearer.Reveal())
+	revReq.Header.Set("Accept", "application/json")
+	revResp, err := c.client.Do(revReq)
+	if err != nil {
+		return false, fmt.Errorf("%w: core revision lookup failed", federation.ErrCoreUnavailable)
+	}
+	defer revResp.Body.Close()
+	if revResp.StatusCode == http.StatusUnauthorized || revResp.StatusCode == http.StatusForbidden || revResp.StatusCode == http.StatusNotFound {
+		return false, nil
+	}
+	if revResp.StatusCode != http.StatusOK {
+		return false, fmt.Errorf("%w: core revision HTTP %d", federation.ErrCoreUnavailable, revResp.StatusCode)
+	}
+	var rev struct {
+		Settings map[string]any `json:"settings"`
+	}
+	if err := json.NewDecoder(io.LimitReader(revResp.Body, maxSnapshotBytes)).Decode(&rev); err != nil {
+		return false, fmt.Errorf("%w: decode revision editor projection", federation.ErrCoreUnavailable)
+	}
+	boundRef, _ := rev.Settings["credential_ref"].(string)
+	return boundRef == "security:"+credName, nil
+}

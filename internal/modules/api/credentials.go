@@ -15,16 +15,22 @@ import (
 	"github.com/sukanemoero/booeluo-backend/internal/infrastructure/securityclient"
 )
 
-func (s *Server) authorizeCredentialResource(w http.ResponseWriter, r *http.Request, p *principal) bool {
+func (s *Server) authorizeCredentialResource(w http.ResponseWriter, r *http.Request, p *principal, credName string) bool {
 	resHeader := strings.TrimSpace(r.Header.Get("X-Core-Resource-Id"))
 	coreTokHeader := strings.TrimSpace(r.Header.Get("X-Core-Bearer-Token"))
-	if resHeader != "" && coreTokHeader != "" && s.st.CoreMedia != nil {
+	if s.st.CoreMedia != nil {
+		// In integrated mode with Core attached, EVERY credential operation must
+		// bind to an exact authorized Connection resource AND its credential_ref.
+		if resHeader == "" || coreTokHeader == "" {
+			s.writeJSON(w, r, http.StatusForbidden, map[string]string{"error": "resource_binding_required"})
+			return false
+		}
 		resID, err := strconv.ParseInt(resHeader, 10, 64)
 		if err != nil || resID < 1 {
 			s.writeJSON(w, r, http.StatusBadRequest, map[string]string{"error": "invalid_core_resource_id"})
 			return false
 		}
-		ok, err := s.st.CoreMedia.VerifyResourceEdit(r.Context(), resID, secrets.New(coreTokHeader))
+		ok, err := s.st.CoreMedia.VerifyConnectionCredentialBinding(r.Context(), resID, credName, secrets.New(coreTokHeader))
 		if err != nil {
 			s.writeJSON(w, r, http.StatusServiceUnavailable, map[string]string{"error": "core_authz_unavailable"})
 			return false
@@ -63,16 +69,16 @@ type credentialWriteRequest struct {
 }
 
 func (s *Server) uploadCredential(w http.ResponseWriter, r *http.Request, p *principal) {
-	if !s.authorizeCredentialResource(w, r, p) {
+	name := strings.TrimSpace(r.PathValue("name"))
+	if !validCredNameRe.MatchString(name) {
+		s.writeJSON(w, r, http.StatusBadRequest, map[string]string{"error": "invalid_credential_name"})
+		return
+	}
+	if !s.authorizeCredentialResource(w, r, p, name) {
 		return
 	}
 	if s.st.OpenBaoCredentials == nil {
 		s.writeJSON(w, r, http.StatusServiceUnavailable, map[string]string{"error": "credential_broker_unavailable"})
-		return
-	}
-	name := strings.TrimSpace(r.PathValue("name"))
-	if !validCredNameRe.MatchString(name) {
-		s.writeJSON(w, r, http.StatusBadRequest, map[string]string{"error": "invalid_credential_name"})
 		return
 	}
 	raw, err := io.ReadAll(io.LimitReader(r.Body, maxCredentialBodyBytes+1))
@@ -134,16 +140,16 @@ func (s *Server) uploadCredential(w http.ResponseWriter, r *http.Request, p *pri
 }
 
 func (s *Server) credentialMetadata(w http.ResponseWriter, r *http.Request, p *principal) {
-	if !s.authorizeCredentialResource(w, r, p) {
+	name := strings.TrimSpace(r.PathValue("name"))
+	if !validCredNameRe.MatchString(name) {
+		s.writeJSON(w, r, http.StatusBadRequest, map[string]string{"error": "invalid_credential_name"})
+		return
+	}
+	if !s.authorizeCredentialResource(w, r, p, name) {
 		return
 	}
 	if s.st.OpenBaoCredentials == nil {
 		s.writeJSON(w, r, http.StatusServiceUnavailable, map[string]string{"error": "credential_broker_unavailable"})
-		return
-	}
-	name := strings.TrimSpace(r.PathValue("name"))
-	if !validCredNameRe.MatchString(name) {
-		s.writeJSON(w, r, http.StatusBadRequest, map[string]string{"error": "invalid_credential_name"})
 		return
 	}
 	meta, err := s.st.OpenBaoCredentials.ReadMetadata(r.Context(), name)
@@ -155,16 +161,16 @@ func (s *Server) credentialMetadata(w http.ResponseWriter, r *http.Request, p *p
 }
 
 func (s *Server) revokeCredential(w http.ResponseWriter, r *http.Request, p *principal) {
-	if !s.authorizeCredentialResource(w, r, p) {
+	name := strings.TrimSpace(r.PathValue("name"))
+	if !validCredNameRe.MatchString(name) {
+		s.writeJSON(w, r, http.StatusBadRequest, map[string]string{"error": "invalid_credential_name"})
+		return
+	}
+	if !s.authorizeCredentialResource(w, r, p, name) {
 		return
 	}
 	if s.st.OpenBaoCredentials == nil {
 		s.writeJSON(w, r, http.StatusServiceUnavailable, map[string]string{"error": "credential_broker_unavailable"})
-		return
-	}
-	name := strings.TrimSpace(r.PathValue("name"))
-	if !validCredNameRe.MatchString(name) {
-		s.writeJSON(w, r, http.StatusBadRequest, map[string]string{"error": "invalid_credential_name"})
 		return
 	}
 	var req struct {

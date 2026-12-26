@@ -33,7 +33,7 @@ import (
 // exists at startup. A managed job selects the exact version in its plan;
 // an optional legacy runtime continues serving its historical YAML pins.
 func managedVisionRuntimes(ctx context.Context,cfg config.VisionConfig,pool *pgxpool.Pool,conn *natsjs.Conn,arts *artifactfs.Store,
-	legacy *aiwire.Runtime,managed *aiwire.ManagedRuntime,gate *execution.DispatchGate,resolver *execution.SnapshotCredentialResolver,opts worker.Options,log *slog.Logger)([]s4Runtime,error){
+	legacy *aiwire.Runtime,managed *aiwire.ManagedRuntime,integrated bool,gate *execution.DispatchGate,resolver *execution.SnapshotCredentialResolver,corePool *execution.CoreClientPool,opts worker.Options,log *slog.Logger)([]s4Runtime,error){
 	profiles:=postgres.NewProfileStore(pool)
 	attrs:=postgres.NewAttributesStore(pool)
 	rs:=postgres.NewRegionStore(pool)
@@ -105,8 +105,8 @@ func managedVisionRuntimes(ctx context.Context,cfg config.VisionConfig,pool *pgx
 			if err!=nil{return nil,err}
 		}
 		h := worker.Handler(&aiwire.ManagedStep{Name:v.step,Binding:v.binding,Runtime:managed,Legacy:old,Build:v.build})
-		if gate != nil {
-			h = &aiwire.CoreStep{Name: v.step, Gate: gate, Resolver: resolver, Next: h}
+		if gate != nil || integrated {
+			h = &aiwire.CoreStep{Name: v.step, Binding: v.binding, Integrated: integrated, Gate: gate, Resolver: resolver, Pool: corePool, Next: h}
 		}
 		if err:=start(v.step+"-runtime",v.health,v.durable,h);err!=nil{return nil,err}
 	}

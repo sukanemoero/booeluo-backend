@@ -37,6 +37,7 @@ import (
 	"github.com/sukanemoero/booeluo-backend/internal/core/jobs"
 	"github.com/sukanemoero/booeluo-backend/internal/core/lifecycle"
 	"github.com/sukanemoero/booeluo-backend/internal/core/logging"
+	"github.com/sukanemoero/booeluo-backend/internal/infrastructure/aiendpoint"
 	"github.com/sukanemoero/booeluo-backend/internal/infrastructure/artifactfs"
 	"github.com/sukanemoero/booeluo-backend/internal/infrastructure/budget"
 	"github.com/sukanemoero/booeluo-backend/internal/infrastructure/coreclient"
@@ -286,9 +287,16 @@ func serve(ctx context.Context, cfg *config.Config, log *slog.Logger) (err error
 		log.Info("worker-vision Core v1.2 client wired", "core_base_url", cfg.Federation.Core.BaseURL)
 	}
 	var dispatchGate *execution.DispatchGate
+	var corePool *execution.CoreClientPool
 	if snapshotCreds != nil && coreClient != nil {
 		dispatchGate = execution.NewDispatchGate(snapshotStore, coreClient, jobCancelerAdapter{store: postgres.NewJobStore(pool)})
-		log.Info("worker-vision authoritative revocation dispatch gate wired")
+		dynPolicy, err := aiendpoint.NewDynamic(aiendpoint.DynamicOptions{AllowPublicHTTPS: true})
+		if err != nil {
+			return fmt.Errorf("federation dynamic endpoint policy: %w", err)
+		}
+		corePool = execution.NewCoreClientPool(dispatchGate, dynPolicy)
+		defer corePool.Close()
+		log.Info("worker-vision authoritative revocation dispatch gate and CoreClientPool wired")
 	}
 	managed, err := aiwire.OpenManaged(cfg.Providers,pool,log)
 	if err!=nil{return err}
@@ -338,7 +346,7 @@ func serve(ctx context.Context, cfg *config.Config, log *slog.Logger) (err error
 	}
 	var progress []corehealth.Checker
 	if managed!=nil || cfg.Federation.IsIntegrated(){
-		runtimes,err:=managedVisionRuntimes(startCtx,cfg.Vision,pool,conn,arts,prov,managed,dispatchGate,snapshotCreds,opts,log)
+		runtimes,err:=managedVisionRuntimes(startCtx,cfg.Vision,pool,conn,arts,prov,managed,cfg.Federation.IsIntegrated(),dispatchGate,snapshotCreds,corePool,opts,log)
 		if err!=nil{return err}
 		if managed!=nil{
 			tasks=append(tasks,lifecycle.Task{Name:"managed-client-maintenance",Run:managed.RunMaintenance},lifecycle.Task{Name:"managed-observation",Run:managed.Observe(string(cfg.Role),instanceID)})
