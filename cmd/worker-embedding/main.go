@@ -350,13 +350,26 @@ func serve(ctx context.Context, cfg *config.Config, log *slog.Logger) (err error
 				if err != nil {
 					return nil, err
 				}
-				adapter, _, err := aiwire.BuildCoreEmbeddingAdapter(rb, embedder.Profile().Dimension)
+				if rb.EmbeddingDimensions < 1 {
+					return nil, errors.New("embedding model revision lacks positive embedding_dimensions")
+				}
+				hasEmbedCap := len(rb.Capabilities) == 0
+				for _, c := range rb.Capabilities {
+					if c == "embeddings" || c == "embedding" {
+						hasEmbedCap = true
+						break
+					}
+				}
+				if !hasEmbedCap {
+					return nil, errors.New("embedding model revision does not declare embeddings capability")
+				}
+				adapter, _, err := aiwire.BuildCoreEmbeddingAdapter(rb, rb.EmbeddingDimensions)
 				if err != nil {
 					return nil, err
 				}
 				realProfile := rb.Profile
-				realProfile.Capability = embedder.Profile().Capability
-				realProfile.Dimension = embedder.Profile().Dimension
+				realProfile.Capability = jobs.CapabilityEmbedding
+				realProfile.Dimension = rb.EmbeddingDimensions
 				return embedding.New(assetStore, profiles, steps, embedInput, &coreSnapshotEmbedder{
 					profile: realProfile,
 					adapter: adapter,

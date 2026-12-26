@@ -29,6 +29,8 @@ type ResolvedBinding struct {
 	Dialect             providers.Dialect
 	ModelCode           string
 	MaxOutputTokens     int
+	EmbeddingDimensions int
+	Capabilities        []string
 	EffectiveParameters map[string]any
 	CredentialRef       string
 	CredentialVersion   int
@@ -205,6 +207,19 @@ func ResolveSnapshotBinding(
 		}
 	}
 
+	var modelCaps []string
+	if rawCaps, ok := modelSettings["capabilities"].([]any); ok {
+		for _, rc := range rawCaps {
+			if s, ok := rc.(string); ok {
+				modelCaps = append(modelCaps, s)
+			}
+		}
+	}
+	embeddingDims := 0
+	if ed, ok := modelSettings["embedding_dimensions"].(float64); ok && ed > 0 {
+		embeddingDims = int(ed)
+	}
+
 	_ = log
 	return &ResolvedBinding{
 		Role:                role,
@@ -214,6 +229,8 @@ func ResolveSnapshotBinding(
 		Dialect:             dialect,
 		ModelCode:           modelCode,
 		MaxOutputTokens:     maxTokens,
+		EmbeddingDimensions: embeddingDims,
+		Capabilities:        modelCaps,
 		EffectiveParameters: effParams,
 		CredentialRef:       credRef,
 		CredentialVersion:   credVer,
