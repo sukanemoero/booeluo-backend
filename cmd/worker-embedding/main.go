@@ -55,6 +55,7 @@ import (
 	"github.com/sukanemoero/booeluo-backend/internal/core/jobs"
 	"github.com/sukanemoero/booeluo-backend/internal/core/lifecycle"
 	"github.com/sukanemoero/booeluo-backend/internal/core/logging"
+	"github.com/sukanemoero/booeluo-backend/internal/core/provider"
 	"github.com/sukanemoero/booeluo-backend/internal/core/secrets"
 	"github.com/sukanemoero/booeluo-backend/internal/infrastructure/aiendpoint"
 	"github.com/sukanemoero/booeluo-backend/internal/infrastructure/coreclient"
@@ -62,6 +63,7 @@ import (
 	"github.com/sukanemoero/booeluo-backend/internal/infrastructure/natsjs"
 	"github.com/sukanemoero/booeluo-backend/internal/infrastructure/peertls"
 	"github.com/sukanemoero/booeluo-backend/internal/infrastructure/postgres"
+	"github.com/sukanemoero/booeluo-backend/internal/infrastructure/providers"
 	"github.com/sukanemoero/booeluo-backend/internal/infrastructure/securityclient"
 	"github.com/sukanemoero/booeluo-backend/internal/modules/aiwire"
 	"github.com/sukanemoero/booeluo-backend/internal/modules/embedding"
@@ -348,11 +350,17 @@ func serve(ctx context.Context, cfg *config.Config, log *slog.Logger) (err error
 				if err != nil {
 					return nil, err
 				}
-				_, _, err = aiwire.BuildCoreEmbeddingAdapter(rb, embedder.Profile().Dimension)
+				adapter, _, err := aiwire.BuildCoreEmbeddingAdapter(rb, embedder.Profile().Dimension)
 				if err != nil {
 					return nil, err
 				}
-				return embedding.New(assetStore, profiles, steps, embedInput, embedder, log)
+				realProfile := rb.Profile
+				realProfile.Capability = embedder.Profile().Capability
+				realProfile.Dimension = embedder.Profile().Dimension
+				return embedding.New(assetStore, profiles, steps, embedInput, &coreSnapshotEmbedder{
+					profile: realProfile,
+					adapter: adapter,
+				}, log)
 			},
 			Next: baseHandler,
 		}
@@ -494,4 +502,29 @@ type embeddingJobCanceler struct{ store *postgres.JobStore }
 func (a embeddingJobCanceler) RequestCancel(ctx context.Context, jobID string) error {
 	_, err := a.store.RequestCancel(ctx, jobID)
 	return err
+}
+
+// coreSnapshotEmbedder adapts a real snapshot-backed providers.Embeddings
+// client to embedding.Embedder so integrated mode never falls back to mock.
+type coreSnapshotEmbedder struct {
+	profile jobs.Profile
+	adapter *providers.Embeddings
+}
+
+func (e *coreSnapshotEmbedder) Profile() jobs.Profile { return e.profile }
+
+func (e *coreSnapshotEmbedder) Embed(ctx context.Context, data []byte) ([]float32, error) {
+	if e.adapter == nil {
+		return nil, errors.New("core embedding adapter not initialized")
+	}
+	res, err := e.adapter.Embed(ctx, provider.EmbedRequest{
+		Items: []provider.EmbedItem{{Text: string(data)}},
+	})
+	if err != nil {
+		return nil, err
+	}
+	if len(res.Vectors) != 1 || len(res.Vectors[0]) == 0 {
+		return nil, errors.New("core embedding adapter returned empty vector")
+	}
+	return res.Vectors[0], nil
 }
