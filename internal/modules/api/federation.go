@@ -31,6 +31,9 @@ var federationRouteTable = []routeSpec{
 	{http.MethodGet, "/v1/jobs/{id}/execution-snapshot", authClient, false, (*Server).jobExecutionSnapshot},
 	{http.MethodPost, "/v1/jobs/{id}/execution-snapshot", authClient, false, (*Server).redeemJobExecutionSnapshot},
 	{http.MethodPost, "/v1/core/ingestions", authClient, false, (*Server).forwardCoreIngestion},
+	{http.MethodPost, "/v1/credentials/{name}", authAdmin, false, (*Server).uploadCredential},
+	{http.MethodGet, "/v1/credentials/{name}/metadata", authAdmin, false, (*Server).credentialMetadata},
+	{http.MethodPost, "/v1/credentials/{name}/revoke", authAdmin, false, (*Server).revokeCredential},
 }
 
 type capabilitiesResponse struct {

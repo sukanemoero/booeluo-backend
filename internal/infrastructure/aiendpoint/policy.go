@@ -198,6 +198,66 @@ func (p Policy) Approve(raw string) (Endpoint, error) {
 	return rule, nil
 }
 
+// DynamicOptions configures policy-bounded dynamic endpoint approval without
+// requiring every public HTTPS base URL to be pre-listed in static YAML.
+type DynamicOptions struct {
+	AllowPublicHTTPS  bool
+	AllowLoopbackHTTP bool
+	ApprovedPrivate   []Rule
+}
+
+// DynamicPolicy validates dynamic endpoints while preserving SSRF, metadata,
+// private-range, URL userinfo, and DNS-rebinding defenses.
+type DynamicPolicy struct {
+	allowPublicHTTPS  bool
+	allowLoopbackHTTP bool
+	private           Policy
+}
+
+// NewDynamic constructs a DynamicPolicy from bounded deployment ceilings.
+func NewDynamic(opts DynamicOptions) (DynamicPolicy, error) {
+	priv, err := New(opts.ApprovedPrivate)
+	if err != nil {
+		return DynamicPolicy{}, err
+	}
+	return DynamicPolicy{
+		allowPublicHTTPS:  opts.AllowPublicHTTPS,
+		allowLoopbackHTTP: opts.AllowLoopbackHTTP,
+		private:           priv,
+	}, nil
+}
+
+// Approve validates a dynamic endpoint URL statically without performing DNS.
+func (d DynamicPolicy) Approve(raw string) (Endpoint, error) {
+	e, err := canonical(raw)
+	if err != nil {
+		return Endpoint{}, err
+	}
+	if rule, ok := d.private.rules[e.base]; ok {
+		return rule, nil
+	}
+	if e.scheme == "http" {
+		if !d.allowLoopbackHTTP {
+			return Endpoint{}, ErrNotAllowed
+		}
+		ip, err := netip.ParseAddr(e.host)
+		if err != nil || !ip.IsLoopback() {
+			return Endpoint{}, ErrNotAllowed
+		}
+		e.private = []netip.Addr{ip}
+		e.unauthenticated = true
+		return e, nil
+	}
+	if !d.allowPublicHTTPS {
+		return Endpoint{}, ErrNotAllowed
+	}
+	e.public = true
+	if ip, err := netip.ParseAddr(e.host); err == nil && !e.allows(ip) {
+		return Endpoint{}, ErrNotAllowed
+	}
+	return e, nil
+}
+
 func (e Endpoint) BaseURL() string             { return e.base }
 func (e Endpoint) AllowsUnauthenticated() bool { return e.unauthenticated }
 func (e Endpoint) TLS() bool                   { return e.scheme == "https" }

@@ -234,6 +234,9 @@ func serve(ctx context.Context, cfg *config.Config, log *slog.Logger) (err error
 	if err := m.Verify(startCtx); err != nil {
 		return fmt.Errorf("database schema not ready (run migrate): %w", err)
 	}
+	var snapshotCreds *execution.SnapshotCredentialResolver
+	var coreClient *coreclient.Client
+	snapshotStore := postgres.NewCoreSnapshotStore(pool)
 	if cfg.Federation.OpenBao.Enabled {
 		bao, err := securityclient.NewOpenBaoClient(securityclient.OpenBaoConfig{
 			Address:     cfg.Federation.OpenBao.Address,
@@ -258,13 +261,15 @@ func serve(ctx context.Context, cfg *config.Config, log *slog.Logger) (err error
 		if err != nil {
 			return fmt.Errorf("federation openbao: %w", err)
 		}
-		if _, err := execution.NewSnapshotCredentialResolver(postgres.NewCoreSnapshotStore(pool), bao); err != nil {
+		snapshotCreds, err = execution.NewSnapshotCredentialResolver(snapshotStore, bao)
+		if err != nil {
 			return fmt.Errorf("federation snapshot credential resolver: %w", err)
 		}
 		log.Info("worker-vision snapshot credential resolver wired", "openbao_address", cfg.Federation.OpenBao.Address)
 	}
 	if cfg.Federation.Core.Enabled {
-		if _, err := coreclient.New(coreclient.Config{
+		var err error
+		coreClient, err = coreclient.New(coreclient.Config{
 			BaseURL: cfg.Federation.Core.BaseURL,
 			Transport: peertls.Config{
 				Mode:       cfg.Federation.Core.Transport.TransportMode(),
@@ -274,10 +279,16 @@ func serve(ctx context.Context, cfg *config.Config, log *slog.Logger) (err error
 				KeyFile:    cfg.Federation.Core.Transport.KeyFile,
 				ServerName: cfg.Federation.Core.Transport.ServerName,
 			},
-		}); err != nil {
+		})
+		if err != nil {
 			return fmt.Errorf("federation core client: %w", err)
 		}
 		log.Info("worker-vision Core v1.2 client wired", "core_base_url", cfg.Federation.Core.BaseURL)
+	}
+	if snapshotCreds != nil && coreClient != nil {
+		dispatchGate := execution.NewDispatchGate(snapshotStore, coreClient, jobCancelerAdapter{store: postgres.NewJobStore(pool)})
+		_ = dispatchGate
+		log.Info("worker-vision authoritative revocation dispatch gate wired")
 	}
 	managed, err := aiwire.OpenManaged(cfg.Providers,pool,log)
 	if err!=nil{return err}
@@ -428,4 +439,11 @@ func verifyProfile(ctx context.Context, profiles profileGetter, want jobs.Profil
 		return fmt.Errorf("%w: registered provider profile %q differs from this worker's configuration (profiles are immutable: use a new profile id in the provider file)", jobs.ErrConflict, want.ID)
 	}
 	return nil
+}
+
+type jobCancelerAdapter struct{ store *postgres.JobStore }
+
+func (a jobCancelerAdapter) RequestCancel(ctx context.Context, jobID string) error {
+	_, err := a.store.RequestCancel(ctx, jobID)
+	return err
 }

@@ -76,6 +76,7 @@ func wireFederation(cfg *config.Config, pool *pgxpool.Pool, stores *api.Stores, 
 			return fmt.Errorf("federation openbao: %w", err)
 		}
 		baoClient = bao
+		stores.OpenBaoCredentials = bao
 		opts.PeerReadiness.SecurityOpenBao = bao.CheckReadiness
 	}
 

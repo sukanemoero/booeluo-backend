@@ -845,7 +845,8 @@ func (c *Config) Validate() error {
 		errs = append(errs, c.validateAttributes()...)
 	}
 	if c.Role.usesProviders() {
-		errs = append(errs, c.Providers.validate(c.Role == RoleWorkerVision)...)
+		requireProviders := c.Role == RoleWorkerVision && !c.Federation.IsIntegrated()
+		errs = append(errs, c.Providers.validate(requireProviders)...)
 	}
 	if c.Role == RoleWorkerVision {
 		errs = append(errs, c.validateVision()...)

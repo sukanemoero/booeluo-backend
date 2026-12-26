@@ -351,3 +351,208 @@ func (c *OpenBaoClient) CheckReadiness(ctx context.Context) error {
 	}
 	return nil
 }
+
+// SecretMetadata holds non-secret KV v2 version metadata returned to management APIs.
+type SecretMetadata struct {
+	Ref            string `json:"credential_ref"`
+	CurrentVersion int    `json:"current_version"`
+	CreatedTime    string `json:"created_time,omitempty"`
+	UpdatedTime    string `json:"updated_time,omitempty"`
+	Versions       []struct {
+		Version     int    `json:"version"`
+		CreatedTime string `json:"created_time,omitempty"`
+		Destroyed   bool   `json:"destroyed"`
+		Deleted     bool   `json:"deleted"`
+	} `json:"versions"`
+}
+
+func (c *OpenBaoClient) secretPathFor(name string) string {
+	if c.cfg.KVPrefix != "" {
+		return c.cfg.KVPrefix + "/" + name
+	}
+	return name
+}
+
+// WriteSecret creates a new KV v2 version under the configured prefix (write-only).
+// Returns the new version number and never returns secret bytes.
+func (c *OpenBaoClient) WriteSecret(ctx context.Context, name string, data map[string]any) (int, error) {
+	if !safeVaultSegmentRe.MatchString(name) || strings.Contains(name, "/") {
+		return 0, fmt.Errorf("%w: invalid credential name", federation.ErrSecretDenied)
+	}
+	if len(data) == 0 {
+		return 0, errors.New("securityclient: secret payload must not be empty")
+	}
+	endpoint := fmt.Sprintf("%s/v1/%s/data/%s", c.baseURL, c.cfg.KVMount, c.secretPathFor(name))
+	bodyBytes, err := json.Marshal(map[string]any{"data": data})
+	if err != nil {
+		return 0, err
+	}
+	for attempt := 0; attempt < 2; attempt++ {
+		tok, err := c.ensureToken(ctx, attempt > 0)
+		if err != nil {
+			return 0, err
+		}
+		req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, bytes.NewReader(bodyBytes))
+		if err != nil {
+			return 0, err
+		}
+		req.Header.Set("X-Vault-Token", tok.Reveal())
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("Accept", "application/json")
+
+		resp, err := c.client.Do(req)
+		if err != nil {
+			return 0, fmt.Errorf("%w: openbao secret write failed", federation.ErrSecurityUnavailable)
+		}
+		raw, _ := io.ReadAll(io.LimitReader(resp.Body, maxOpenBaoResponseBytes))
+		resp.Body.Close()
+
+		if resp.StatusCode == http.StatusForbidden && attempt == 0 {
+			c.invalidateToken(tok)
+			continue
+		}
+		if resp.StatusCode == http.StatusForbidden {
+			return 0, fmt.Errorf("%w: openbao denied secret write", federation.ErrSecretDenied)
+		}
+		if resp.StatusCode != http.StatusOK {
+			return 0, fmt.Errorf("%w: openbao write HTTP %d", federation.ErrSecurityUnavailable, resp.StatusCode)
+		}
+		var out struct {
+			Data struct {
+				Version int `json:"version"`
+			} `json:"data"`
+		}
+		if err := json.Unmarshal(raw, &out); err != nil || out.Data.Version < 1 {
+			return 0, fmt.Errorf("%w: malformed openbao write response", federation.ErrSecurityUnavailable)
+		}
+		return out.Data.Version, nil
+	}
+	return 0, federation.ErrSecretDenied
+}
+
+// ReadMetadata fetches non-secret KV v2 metadata (versions/timestamps/destroyed state).
+func (c *OpenBaoClient) ReadMetadata(ctx context.Context, name string) (SecretMetadata, error) {
+	if !safeVaultSegmentRe.MatchString(name) || strings.Contains(name, "/") {
+		return SecretMetadata{}, fmt.Errorf("%w: invalid credential name", federation.ErrSecretDenied)
+	}
+	endpoint := fmt.Sprintf("%s/v1/%s/metadata/%s", c.baseURL, c.cfg.KVMount, c.secretPathFor(name))
+	for attempt := 0; attempt < 2; attempt++ {
+		tok, err := c.ensureToken(ctx, attempt > 0)
+		if err != nil {
+			return SecretMetadata{}, err
+		}
+		req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
+		if err != nil {
+			return SecretMetadata{}, err
+		}
+		req.Header.Set("X-Vault-Token", tok.Reveal())
+		req.Header.Set("Accept", "application/json")
+
+		resp, err := c.client.Do(req)
+		if err != nil {
+			return SecretMetadata{}, fmt.Errorf("%w: openbao metadata read failed", federation.ErrSecurityUnavailable)
+		}
+		raw, _ := io.ReadAll(io.LimitReader(resp.Body, maxOpenBaoResponseBytes))
+		resp.Body.Close()
+
+		if resp.StatusCode == http.StatusForbidden && attempt == 0 {
+			c.invalidateToken(tok)
+			continue
+		}
+		if resp.StatusCode == http.StatusNotFound {
+			return SecretMetadata{}, federation.ErrSecretVersionMissing
+		}
+		if resp.StatusCode == http.StatusForbidden {
+			return SecretMetadata{}, federation.ErrSecretDenied
+		}
+		if resp.StatusCode != http.StatusOK {
+			return SecretMetadata{}, fmt.Errorf("%w: openbao metadata HTTP %d", federation.ErrSecurityUnavailable, resp.StatusCode)
+		}
+		var parsed struct {
+			Data struct {
+				CurrentVersion int    `json:"current_version"`
+				CreatedTime    string `json:"created_time"`
+				UpdatedTime    string `json:"updated_time"`
+				Versions       map[string]struct {
+					CreatedTime  string `json:"created_time"`
+					Destroyed    bool   `json:"destroyed"`
+					DeletionTime string `json:"deletion_time"`
+				} `json:"versions"`
+			} `json:"data"`
+		}
+		if err := json.Unmarshal(raw, &parsed); err != nil {
+			return SecretMetadata{}, fmt.Errorf("%w: decode openbao metadata", federation.ErrSecurityUnavailable)
+		}
+		meta := SecretMetadata{
+			Ref:            "security:" + name,
+			CurrentVersion: parsed.Data.CurrentVersion,
+			CreatedTime:    parsed.Data.CreatedTime,
+			UpdatedTime:    parsed.Data.UpdatedTime,
+		}
+		for k, v := range parsed.Data.Versions {
+			ver, err := strconv.Atoi(k)
+			if err != nil {
+				continue
+			}
+			meta.Versions = append(meta.Versions, struct {
+				Version     int    `json:"version"`
+				CreatedTime string `json:"created_time,omitempty"`
+				Destroyed   bool   `json:"destroyed"`
+				Deleted     bool   `json:"deleted"`
+			}{
+				Version:     ver,
+				CreatedTime: v.CreatedTime,
+				Destroyed:   v.Destroyed,
+				Deleted:     strings.TrimSpace(v.DeletionTime) != "",
+			})
+		}
+		return meta, nil
+	}
+	return SecretMetadata{}, federation.ErrSecretDenied
+}
+
+// DestroyVersion permanently destroys a specific KV v2 version in OpenBao.
+func (c *OpenBaoClient) DestroyVersion(ctx context.Context, name string, version int) error {
+	if !safeVaultSegmentRe.MatchString(name) || strings.Contains(name, "/") {
+		return fmt.Errorf("%w: invalid credential name", federation.ErrSecretDenied)
+	}
+	if version < 1 {
+		return errors.New("securityclient: version must be >= 1")
+	}
+	endpoint := fmt.Sprintf("%s/v1/%s/destroy/%s", c.baseURL, c.cfg.KVMount, c.secretPathFor(name))
+	bodyBytes, err := json.Marshal(map[string]any{"versions": []int{version}})
+	if err != nil {
+		return err
+	}
+	for attempt := 0; attempt < 2; attempt++ {
+		tok, err := c.ensureToken(ctx, attempt > 0)
+		if err != nil {
+			return err
+		}
+		req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, bytes.NewReader(bodyBytes))
+		if err != nil {
+			return err
+		}
+		req.Header.Set("X-Vault-Token", tok.Reveal())
+		req.Header.Set("Content-Type", "application/json")
+		resp, err := c.client.Do(req)
+		if err != nil {
+			return fmt.Errorf("%w: openbao destroy failed", federation.ErrSecurityUnavailable)
+		}
+		_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 4096))
+		resp.Body.Close()
+
+		if resp.StatusCode == http.StatusForbidden && attempt == 0 {
+			c.invalidateToken(tok)
+			continue
+		}
+		if resp.StatusCode == http.StatusForbidden {
+			return federation.ErrSecretDenied
+		}
+		if resp.StatusCode != http.StatusNoContent && resp.StatusCode != http.StatusOK {
+			return fmt.Errorf("%w: openbao destroy HTTP %d", federation.ErrSecurityUnavailable, resp.StatusCode)
+		}
+		return nil
+	}
+	return federation.ErrSecretDenied
+}

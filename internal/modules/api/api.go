@@ -176,6 +176,9 @@ type Stores struct {
 	// CoreMedia forwards Core v1.2 media ingestion / original read / additive
 	// tag writeback when Core v1.2 federation mode is enabled.
 	CoreMedia CoreMediaClient
+	// OpenBaoCredentials handles write-only credential/TLS upload, metadata
+	// lookup, and version destroy against OpenBao KV v2.
+	OpenBaoCredentials OpenBaoCredentialBroker
 }
 
 // ExecutionCoordinator is the narrow coordinator interface wired by cmd/api.

@@ -443,3 +443,103 @@ func (c *Client) SubmitIngestion(ctx context.Context, bearerToken secrets.Secret
 		return IngestionResponse{}, fmt.Errorf("%w: core ingestion HTTP %d (%s)", federation.ErrCoreUnavailable, resp.StatusCode, parseCoreErrorCode(raw))
 	}
 }
+
+// AuthzCheckRequest checks authoritative live 'use' permission on Core for a
+// persisted job's pinned revisions (without requiring active_revision == pin).
+type AuthzCheckRequest struct {
+	SubjectIssuer string  `json:"subject_issuer"`
+	SubjectID     string  `json:"subject_id"`
+	RevisionIDs   []int64 `json:"revision_ids"`
+	JobID         string  `json:"job_id"`
+}
+
+// AuthzCheckResponse is Core's authoritative revocation check response.
+type AuthzCheckResponse struct {
+	Authorized bool   `json:"authorized"`
+	Reason     string `json:"reason"`
+	CheckedAt  string `json:"checked_at"`
+	AuthzEpoch int64  `json:"authz_epoch"`
+}
+
+// AuthzEvent represents one row from Core's transactional core_authz_outbox.
+type AuthzEvent struct {
+	ID         int64  `json:"id"`
+	EventType  string `json:"event_type"`
+	ResourceID *int64 `json:"resource_id,omitempty"`
+	UserID     *int64 `json:"user_id,omitempty"`
+	GroupID    *int64 `json:"group_id,omitempty"`
+	Generation *int64 `json:"generation,omitempty"`
+	OccurredAt string `json:"occurred_at"`
+}
+
+// CheckExecutionAuthorization calls POST /core/v1/execution-authorization/check.
+// Fail closed: any transport error or non-200 status returns an error.
+func (c *Client) CheckExecutionAuthorization(ctx context.Context, reqBody AuthzCheckRequest) (AuthzCheckResponse, error) {
+	payload, err := json.Marshal(reqBody)
+	if err != nil {
+		return AuthzCheckResponse{}, err
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.baseURL+"/core/v1/execution-authorization/check", bytes.NewReader(payload))
+	if err != nil {
+		return AuthzCheckResponse{}, err
+	}
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Accept", "application/json")
+
+	resp, err := c.client.Do(req)
+	if err != nil {
+		return AuthzCheckResponse{}, fmt.Errorf("%w: execution authorization check failed", federation.ErrCoreUnavailable)
+	}
+	defer resp.Body.Close()
+
+	raw, err := io.ReadAll(io.LimitReader(resp.Body, maxCapabilitiesBytes+1))
+	if err != nil || len(raw) > maxCapabilitiesBytes {
+		return AuthzCheckResponse{}, fmt.Errorf("%w: invalid execution authorization body", federation.ErrCoreUnavailable)
+	}
+	if resp.StatusCode != http.StatusOK {
+		return AuthzCheckResponse{}, fmt.Errorf("%w: execution authorization HTTP %d", federation.ErrCoreUnavailable, resp.StatusCode)
+	}
+	var out AuthzCheckResponse
+	if err := json.Unmarshal(raw, &out); err != nil {
+		return AuthzCheckResponse{}, fmt.Errorf("%w: decode execution authorization: %v", federation.ErrCoreUnavailable, err)
+	}
+	return out, nil
+}
+
+// ListAuthzEvents polls GET /core/v1/authz-events for authorization-change outbox events.
+func (c *Client) ListAuthzEvents(ctx context.Context, afterID int64, limit int) ([]AuthzEvent, string, error) {
+	if afterID < 0 {
+		afterID = 0
+	}
+	if limit <= 0 || limit > 200 {
+		limit = 100
+	}
+	endpoint := fmt.Sprintf("%s/core/v1/authz-events?after=%d&limit=%d", c.baseURL, afterID, limit)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
+	if err != nil {
+		return nil, "", err
+	}
+	req.Header.Set("Accept", "application/json")
+
+	resp, err := c.client.Do(req)
+	if err != nil {
+		return nil, "", fmt.Errorf("%w: authz events request failed", federation.ErrCoreUnavailable)
+	}
+	defer resp.Body.Close()
+
+	raw, err := io.ReadAll(io.LimitReader(resp.Body, maxSnapshotBytes+1))
+	if err != nil || len(raw) > maxSnapshotBytes {
+		return nil, "", fmt.Errorf("%w: invalid authz events body", federation.ErrCoreUnavailable)
+	}
+	if resp.StatusCode != http.StatusOK {
+		return nil, "", fmt.Errorf("%w: authz events HTTP %d", federation.ErrCoreUnavailable, resp.StatusCode)
+	}
+	var out struct {
+		Items []AuthzEvent `json:"items"`
+		Next  string       `json:"next"`
+	}
+	if err := json.Unmarshal(raw, &out); err != nil {
+		return nil, "", fmt.Errorf("%w: decode authz events: %v", federation.ErrCoreUnavailable, err)
+	}
+	return out.Items, out.Next, nil
+}

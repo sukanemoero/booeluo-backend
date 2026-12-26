@@ -187,6 +187,54 @@ paths:
         '404': {$ref: '#/components/responses/NotFound'}
         '409': {$ref: '#/components/responses/Conflict'}
         '503': {$ref: '#/components/responses/Unavailable'}
+  /v1/credentials/{name}:
+    post:
+      summary: Write-only provider credential and optional TLS material upload to OpenBao
+      parameters:
+        - name: name
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '201':
+          description: Credential version created (secret bytes are never returned)
+        '401':
+          description: Authentication required
+        '403':
+          description: Admin authorization required
+  /v1/credentials/{name}/metadata:
+    get:
+      summary: Read non-secret OpenBao KV v2 metadata for a provider credential
+      parameters:
+        - name: name
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Non-secret version metadata
+        '401':
+          description: Authentication required
+        '403':
+          description: Admin authorization required
+  /v1/credentials/{name}/revoke:
+    post:
+      summary: Destroy a specific OpenBao KV v2 credential version
+      parameters:
+        - name: name
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Credential version destroyed
+        '401':
+          description: Authentication required
+        '403':
+          description: Admin authorization required
   /v1/core/ingestions:
     post:
       tags: [uploads]
