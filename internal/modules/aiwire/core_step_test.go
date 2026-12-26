@@ -94,6 +94,7 @@ func TestCoreStepWiresGatedClientAndStopsRetriesOnRevocation(t *testing.T) {
 	defer srv.Close()
 
 	connID := int64(10)
+	modelID := int64(20)
 	store := &memSnapshotStore{
 		snaps: map[string]federation.StoredSnapshot{
 			"job-ok": {
@@ -101,7 +102,17 @@ func TestCoreStepWiresGatedClientAndStopsRetriesOnRevocation(t *testing.T) {
 				SubjectIssuer: "https://auth.example.test/realms/booeluo",
 				SubjectID:     "sub-1",
 				Snapshot: federation.ExecutionSnapshot{
+					EffectiveBindings: []federation.EffectiveBinding{
+						{Role: "vision", ModelRevisionID: modelID, Priority: 1},
+					},
 					Revisions: []federation.RegistryRevision{
+						{
+							ID:           modelID,
+							ResourceID:   2,
+							Kind:         "model",
+							DependencyID: &connID,
+							Settings:     json.RawMessage(`{"model_code":"test-vision-v1"}`),
+						},
 						{
 							ID:         connID,
 							ResourceID: 1,
@@ -110,7 +121,6 @@ func TestCoreStepWiresGatedClientAndStopsRetriesOnRevocation(t *testing.T) {
 								b, _ := json.Marshal(map[string]any{
 									"protocol":           "http-json",
 									"endpoint":           srv.URL,
-									"credential_ref":     "security:conn-1",
 									"credential_version": 1,
 								})
 								return b
@@ -141,6 +151,7 @@ func TestCoreStepWiresGatedClientAndStopsRetriesOnRevocation(t *testing.T) {
 	var capturedClient *http.Client
 	step := &CoreStep{
 		Name:       "vision",
+		Binding:    "vision",
 		Integrated: true,
 		Gate:       gate,
 		Pool:       pool,

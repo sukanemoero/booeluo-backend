@@ -7,6 +7,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/sukanemoero/booeluo-backend/internal/core/config"
+	"github.com/sukanemoero/booeluo-backend/internal/core/federation"
 	"github.com/sukanemoero/booeluo-backend/internal/infrastructure/coreclient"
 	"github.com/sukanemoero/booeluo-backend/internal/infrastructure/peertls"
 	"github.com/sukanemoero/booeluo-backend/internal/infrastructure/postgres"
@@ -57,6 +58,20 @@ func wireFederation(cfg *config.Config, pool *pgxpool.Pool, stores *api.Stores, 
 		}
 		opts.TokenVerifier = verifier
 		opts.PeerReadiness.SecurityOIDC = verifier.CheckReadiness
+		if f.Core.Enabled {
+			coreVerifier, err := securityclient.NewOIDCVerifier(securityclient.OIDCConfig{
+				Issuer:           f.OIDC.Issuer,
+				JWKSURL:          f.OIDC.JWKSURL,
+				ExpectedAudience: federation.DefaultSubjectAudience,
+				MaxTokenLifetime: f.OIDC.MaxTokenLifetime,
+				JWKSCacheTTL:     f.OIDC.JWKSCacheTTL,
+				Transport:        peerTransportConfig(f.OIDC.Transport, ""),
+			})
+			if err != nil {
+				return fmt.Errorf("federation core oidc verifier: %w", err)
+			}
+			opts.CoreTokenVerifier = coreVerifier
+		}
 	}
 
 	var baoClient *securityclient.OpenBaoClient
@@ -70,7 +85,7 @@ func wireFederation(cfg *config.Config, pool *pgxpool.Pool, stores *api.Stores, 
 			SecretKey:      f.OpenBao.SecretKey,
 			AllowedRefs:    f.OpenBao.AllowedRefs,
 			PinnedVersions: f.OpenBao.PinnedVersions,
-			Transport:      peerTransportConfig(f.OpenBao.Transport, f.Delegation.RequiredSPIFFESAN),
+			Transport:      peerTransportConfig(f.OpenBao.Transport, ""),
 		})
 		if err != nil {
 			return fmt.Errorf("federation openbao: %w", err)

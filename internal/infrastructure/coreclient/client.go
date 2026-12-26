@@ -546,7 +546,8 @@ func (c *Client) ListAuthzEvents(ctx context.Context, afterID int64, limit int) 
 
 // VerifyResourceEdit checks GET /core/v1/resources/{id}/effective-permissions
 // using the caller's Core bearer token and returns true only if the caller
-// currently holds 'edit' or 'manage' on that exact resource.
+// currently holds 'edit' on that exact resource. 'manage' does NOT imply
+// credential mutation rights.
 func (c *Client) VerifyResourceEdit(ctx context.Context, resourceID int64, coreBearer secrets.Secret) (bool, error) {
 	if resourceID < 1 || coreBearer.Empty() {
 		return false, federation.ErrUnauthorized
@@ -577,7 +578,7 @@ func (c *Client) VerifyResourceEdit(ctx context.Context, resourceID int64, coreB
 		return false, fmt.Errorf("%w: decode effective permissions", federation.ErrCoreUnavailable)
 	}
 	for _, p := range out.EffectivePermissions {
-		if p == "edit" || p == "manage" {
+		if p == "edit" {
 			return true, nil
 		}
 	}
@@ -586,9 +587,10 @@ func (c *Client) VerifyResourceEdit(ctx context.Context, resourceID int64, coreB
 
 // VerifyConnectionCredentialBinding verifies that:
 //  1. resourceID is a Core resource of kind "connection",
-//  2. the caller holds "edit" or "manage" on that resource, and
-//  3. if the connection has an active revision, its credential_ref matches
-//     "security:<credName>" (preventing cross-connection secret overwrites).
+//  2. the caller holds "edit" on that resource ('manage' alone does not grant
+//     credential mutation rights), and
+//  3. the authoritative Core-owned credential_ref bound to that connection
+//     (including drafts with no active revision) matches "security:<credName>".
 func (c *Client) VerifyConnectionCredentialBinding(ctx context.Context, resourceID int64, credName string, coreBearer secrets.Secret) (bool, error) {
 	if resourceID < 1 || credName == "" || coreBearer.Empty() {
 		return false, federation.ErrUnauthorized
@@ -618,6 +620,7 @@ func (c *Client) VerifyConnectionCredentialBinding(ctx context.Context, resource
 	}
 	var res struct {
 		Kind             string `json:"kind"`
+		CredentialRef    string `json:"credential_ref"`
 		ActiveRevisionID *int64 `json:"active_revision_id"`
 	}
 	if err := json.NewDecoder(io.LimitReader(resp.Body, maxCapabilitiesBytes)).Decode(&res); err != nil {
@@ -626,8 +629,14 @@ func (c *Client) VerifyConnectionCredentialBinding(ctx context.Context, resource
 	if res.Kind != "connection" {
 		return false, nil
 	}
+	wantRef := "security:" + credName
+	if res.CredentialRef != "" {
+		return res.CredentialRef == wantRef, nil
+	}
+	// Fail closed for drafts or connections without an authoritative Core-owned
+	// credential_ref binding. Never return true just because active_revision_id is nil.
 	if res.ActiveRevisionID == nil || *res.ActiveRevisionID < 1 {
-		return true, nil
+		return false, nil
 	}
 
 	revURL := fmt.Sprintf("%s/core/v1/resources/%d/revisions/%d?view=editor", c.baseURL, resourceID, *res.ActiveRevisionID)
@@ -655,5 +664,5 @@ func (c *Client) VerifyConnectionCredentialBinding(ctx context.Context, resource
 		return false, fmt.Errorf("%w: decode revision editor projection", federation.ErrCoreUnavailable)
 	}
 	boundRef, _ := rev.Settings["credential_ref"].(string)
-	return boundRef == "security:"+credName, nil
+	return boundRef == wantRef, nil
 }

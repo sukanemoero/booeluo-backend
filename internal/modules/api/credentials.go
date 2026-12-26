@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/sukanemoero/booeluo-backend/internal/core/federation"
 	"github.com/sukanemoero/booeluo-backend/internal/core/secrets"
 	"github.com/sukanemoero/booeluo-backend/internal/infrastructure/securityclient"
 )
@@ -18,12 +19,31 @@ import (
 func (s *Server) authorizeCredentialResource(w http.ResponseWriter, r *http.Request, p *principal, credName string) bool {
 	resHeader := strings.TrimSpace(r.Header.Get("X-Core-Resource-Id"))
 	coreTokHeader := strings.TrimSpace(r.Header.Get("X-Core-Bearer-Token"))
-	if s.st.CoreMedia != nil {
-		// In integrated mode with Core attached, EVERY credential operation must
-		// bind to an exact authorized Connection resource AND its credential_ref.
+	integrated := s.opts.AuthMode == federation.AuthModeIntegrated
+	if s.st.CoreMedia != nil || integrated {
+		// In integrated mode (or whenever Core is attached), EVERY credential
+		// operation must bind to an exact authorized Connection resource AND its
+		// authoritative Core-owned credential_ref. Fail closed if Core is missing.
+		if s.st.CoreMedia == nil {
+			s.writeJSON(w, r, http.StatusServiceUnavailable, map[string]string{"error": "core_authz_unavailable"})
+			return false
+		}
 		if resHeader == "" || coreTokHeader == "" {
 			s.writeJSON(w, r, http.StatusForbidden, map[string]string{"error": "resource_binding_required"})
 			return false
+		}
+		// Enforce dual-audience subject/issuer equivalence when both tokens are present.
+		if p != nil && p.name != "" && s.opts.CoreTokenVerifier != nil {
+			coreClaims, err := s.opts.CoreTokenVerifier.VerifyAccessToken(r.Context(), coreTokHeader)
+			if err != nil {
+				s.writeJSON(w, r, http.StatusForbidden, map[string]string{"error": "core_token_invalid"})
+				return false
+			}
+			coreKey, err := coreClaims.PrincipalKey()
+			if err != nil || coreKey != p.name {
+				s.writeJSON(w, r, http.StatusForbidden, map[string]string{"error": "identity_mismatch"})
+				return false
+			}
 		}
 		resID, err := strconv.ParseInt(resHeader, 10, 64)
 		if err != nil || resID < 1 {

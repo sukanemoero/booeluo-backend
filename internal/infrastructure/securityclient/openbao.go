@@ -315,20 +315,46 @@ func (c *OpenBaoClient) fetchVersion(ctx context.Context, endpoint, ref string, 
 	if meta.Version != wantVersion {
 		return federation.SecretMaterial{}, false, fmt.Errorf("%w: openbao returned version %d, want pinned version %d", federation.ErrSecretVersionMissing, meta.Version, wantVersion)
 	}
-	rawVal, ok := parsed.Data.Data[c.cfg.SecretKey]
-	if !ok {
+	var apiKey string
+	if rawVal, ok := parsed.Data.Data[c.cfg.SecretKey]; ok {
+		strVal, ok := rawVal.(string)
+		if !ok || strings.TrimSpace(strVal) == "" {
+			return federation.SecretMaterial{}, false, fmt.Errorf("%w: secret value empty in pinned version %d", federation.ErrSecretVersionMissing, wantVersion)
+		}
+		apiKey = strVal
+	}
+	var customCA, clientCert, clientKey string
+	if v, ok := parsed.Data.Data["custom_ca_pem"].(string); ok && strings.TrimSpace(v) != "" {
+		customCA = v
+	}
+	if v, ok := parsed.Data.Data["client_cert_pem"].(string); ok && strings.TrimSpace(v) != "" {
+		clientCert = v
+	}
+	if v, ok := parsed.Data.Data["client_key_pem"].(string); ok && strings.TrimSpace(v) != "" {
+		clientKey = v
+	}
+	if (clientCert != "") != (clientKey != "") {
+		return federation.SecretMaterial{}, false, fmt.Errorf("%w: partial mTLS keypair in pinned version %d", federation.ErrSecretVersionMissing, wantVersion)
+	}
+	if apiKey == "" && customCA == "" && clientCert == "" {
 		return federation.SecretMaterial{}, false, fmt.Errorf("%w: secret key field %q missing in pinned version %d", federation.ErrSecretVersionMissing, c.cfg.SecretKey, wantVersion)
 	}
-	strVal, ok := rawVal.(string)
-	if !ok || strings.TrimSpace(strVal) == "" {
-		return federation.SecretMaterial{}, false, fmt.Errorf("%w: secret value empty in pinned version %d", federation.ErrSecretVersionMissing, wantVersion)
-	}
 
-	return federation.SecretMaterial{
+	mat := federation.SecretMaterial{
 		Ref:     ref,
 		Version: meta.Version,
-		Value:   secrets.New(strVal),
-	}, false, nil
+	}
+	if apiKey != "" {
+		mat.Value = secrets.New(apiKey)
+	}
+	if customCA != "" {
+		mat.CustomCAPEM = secrets.New(customCA)
+	}
+	if clientCert != "" {
+		mat.ClientCertPEM = secrets.New(clientCert)
+		mat.ClientKeyPEM = secrets.New(clientKey)
+	}
+	return mat, false, nil
 }
 
 // CheckReadiness checks OpenBao /v1/sys/health (HTTP 200 = initialized & unsealed).

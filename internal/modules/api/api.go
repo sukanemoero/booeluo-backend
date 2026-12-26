@@ -233,9 +233,10 @@ type Options struct {
 	RateLimitRPM int
 	// AuthMode selects standalone static tokens vs integrated Security OIDC.
 	// In integrated mode static bearer principals and legacy sessions are forbidden.
-	AuthMode      federation.AuthMode
-	TokenVerifier federation.TokenVerifier
-	AdminScopes   []string
+	AuthMode          federation.AuthMode
+	TokenVerifier     federation.TokenVerifier
+	CoreTokenVerifier federation.TokenVerifier
+	AdminScopes       []string
 	PeerReadiness PeerReadinessProbes
 	Principals    []PrincipalConfig
 	MaxBodyBytes   int64

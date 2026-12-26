@@ -221,12 +221,16 @@ type ExecutionDelegator interface {
 	RequestExecutionGrant(ctx context.Context, req DelegationRequest) (ExecutionGrant, error)
 }
 
-// SecretMaterial is a resolved provider credential from OpenBao KV v2.
-// Value is wrapped in secrets.Secret so it cannot be accidentally formatted or logged.
+// SecretMaterial is a resolved provider credential and optional typed TLS
+// material bundle from one exact pinned OpenBao KV v2 version. All secret
+// values are wrapped in secrets.Secret so they cannot be formatted or logged.
 type SecretMaterial struct {
-	Ref     string
-	Version int
-	Value   secrets.Secret
+	Ref           string
+	Version       int
+	Value         secrets.Secret
+	CustomCAPEM   secrets.Secret
+	ClientCertPEM secrets.Secret
+	ClientKeyPEM  secrets.Secret
 }
 
 // CredentialResolver resolves ONLY authorized, pinned provider credentials

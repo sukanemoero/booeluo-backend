@@ -5,11 +5,14 @@ import (
 	"errors"
 	"log/slog"
 
+	"net/http"
+
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/sukanemoero/booeluo-backend/internal/core/config"
 	"github.com/sukanemoero/booeluo-backend/internal/core/content"
 	corecomparison "github.com/sukanemoero/booeluo-backend/internal/core/comparison"
+	"github.com/sukanemoero/booeluo-backend/internal/core/federation"
 	"github.com/sukanemoero/booeluo-backend/internal/core/jobs"
 	coreregions "github.com/sukanemoero/booeluo-backend/internal/core/regions"
 	"github.com/sukanemoero/booeluo-backend/internal/infrastructure/artifactfs"
@@ -89,6 +92,67 @@ func managedVisionRuntimes(ctx context.Context,cfg config.VisionConfig,pool *pgx
 		out=append(out,s4Runtime{name:name,health:health,rt:rt})
 		return nil
 	}
+	coreSource := func() *derivatives.Source {
+		return &derivatives.Source{Artifacts: attrs, Files: arts, Conditional: false}
+	}
+	buildCoreHandler := func(step, binding string) aiwire.CoreBuildFunc {
+		return func(_ context.Context, snap federation.StoredSnapshot, creds map[string]federation.SecretMaterial, httpClient *http.Client) (worker.Handler, error) {
+			rb, err := aiwire.ResolveSnapshotBinding(snap, binding, creds, httpClient, log)
+			if err != nil {
+				return nil, err
+			}
+			switch step {
+			case jobs.P2VisionStep:
+				adapter, c, err := aiwire.BuildCoreVisionAdapter(rb)
+				if err != nil {
+					return nil, err
+				}
+				return vision.New(vision.Options{
+					Profile: rb.Profile, Revisions: attrs, Profiles: profiles, Derivatives: coreSource(),
+					Recognizer: adapter, Commit: visionCommitter{semanticStore}, Transfer: ts,
+					Routing: c.Routing, Upstream: c.Routing.Upstream(), Price: c.Prices.Snapshot,
+					Bounds: budget.FormatBounds("max_tokens", c.MaxTokens), Guard: rb.Guard, Log: log,
+				})
+			case jobs.P2ContentRatingStep:
+				adapter, c, err := aiwire.BuildCoreContentRatingAdapter(rb)
+				if err != nil {
+					return nil, err
+				}
+				return contentrating.New(contentrating.Options{
+					Profile: rb.Profile, Profiles: profiles, Revisions: attrs, Derivatives: coreSource(),
+					Recognizer: adapter, Transfer: ts, Guard: rb.Guard, Commit: ratingCommitter{semanticStore},
+					Routing: c.Routing, Upstream: c.Routing.Upstream(), Price: c.Prices.Snapshot,
+					Bounds: budget.FormatBounds("max_tokens", c.MaxTokens), Log: log,
+				})
+			case jobs.P2RegionDetectStep:
+				adapter, c, err := aiwire.BuildCoreRegionsAdapter(rb)
+				if err != nil {
+					return nil, err
+				}
+				p := rb.Profile
+				return regions.NewDetectHandler(regions.DetectOptions{
+					Mode: mode, Policy: policy, Detector: adapter, Profile: &p,
+					Profiles: profiles, Revisions: attrs, Derivatives: coreSource(), Classifications: rs,
+					Transfer: ts, Guard: rb.Guard, Commit: rs,
+					Routing: c.Routing, Upstream: c.Routing.Upstream(), Price: c.Prices.Snapshot,
+					Bounds: budget.FormatBounds("max_regions", c.MaxRegions), Log: log,
+				})
+			case jobs.P2ComparePairStep:
+				adapter, c, err := aiwire.BuildCoreCompareAdapter(rb)
+				if err != nil {
+					return nil, err
+				}
+				return comparison.NewPairHandler(comparison.PairOptions{
+					Profile: rb.Profile, Profiles: profiles, Revisions: attrs, Derivatives: coreSource(),
+					Transfer: ts, Comparer: adapter, Guard: rb.Guard, Store: cs,
+					Routing: c.Routing, Upstream: c.Routing.Upstream(), Price: c.Prices.Snapshot,
+					Bounds: budget.FormatBounds("max_tokens", c.MaxTokens), Log: log,
+				})
+			default:
+				return nil, errors.New("unsupported core vision step: " + step)
+			}
+		}
+	}
 	for _,v:=range []struct{
 		step,binding,durable,health string
 		build func(*aiwire.Runtime)(worker.Handler,error)
@@ -106,7 +170,11 @@ func managedVisionRuntimes(ctx context.Context,cfg config.VisionConfig,pool *pgx
 		}
 		h := worker.Handler(&aiwire.ManagedStep{Name:v.step,Binding:v.binding,Runtime:managed,Legacy:old,Build:v.build})
 		if gate != nil || integrated {
-			h = &aiwire.CoreStep{Name: v.step, Binding: v.binding, Integrated: integrated, Gate: gate, Resolver: resolver, Pool: corePool, Next: h}
+			h = &aiwire.CoreStep{
+				Name: v.step, Binding: v.binding, Integrated: integrated,
+				Gate: gate, Resolver: resolver, Pool: corePool,
+				BuildCore: buildCoreHandler(v.step, v.binding), Next: h,
+			}
 		}
 		if err:=start(v.step+"-runtime",v.health,v.durable,h);err!=nil{return nil,err}
 	}

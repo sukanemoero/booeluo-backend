@@ -91,6 +91,18 @@ func newResolvedClient(conn Connection, key secrets.Secret, planOnly bool) (*Cli
 	return &Client{conn: conn, http: hc, key: key, now: time.Now, planOnly: planOnly}, nil
 }
 
+// NewGatedCoreClient wraps an externally constructed, policy-gated *http.Client
+// (from execution.CoreClientPool) for snapshot-backed provider execution.
+// Callers are responsible for enforcing DispatchGate, SSRF pinning, and TLS
+// verification on httpClient.
+func NewGatedCoreClient(conn Connection, key secrets.Secret, httpClient *http.Client) (*Client, error) {
+	if httpClient == nil {
+		return nil, errors.New("providers: gated core http client is required")
+	}
+	conn = conn.withDefaults()
+	return &Client{conn: conn, http: httpClient, key: key, now: time.Now, managed: true}, nil
+}
+
 // Connection returns the validated connection (no secret).
 func (c *Client) Connection() Connection { return c.conn }
 

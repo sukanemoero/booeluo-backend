@@ -2,6 +2,8 @@ package aiwire
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -36,28 +38,49 @@ type CoreStep struct {
 
 func (s *CoreStep) Step() string { return s.Name }
 
-func (s *CoreStep) findConnectionRevision(snap federation.ExecutionSnapshot) (federation.RegistryRevision, bool) {
+func (s *CoreStep) findConnectionRevision(snap federation.ExecutionSnapshot) (federation.RegistryRevision, federation.RegistryRevision, bool) {
 	byID := make(map[int64]federation.RegistryRevision, len(snap.Revisions))
 	for _, rev := range snap.Revisions {
 		byID[rev.ID] = rev
 	}
-	if s.Binding != "" {
-		for _, b := range snap.EffectiveBindings {
-			if b.Role == s.Binding {
-				if modelRev, ok := byID[b.ModelRevisionID]; ok && modelRev.DependencyID != nil {
-					if connRev, ok := byID[*modelRev.DependencyID]; ok && connRev.Kind == "connection" {
-						return connRev, true
-					}
+	if s.Binding == "" {
+		return federation.RegistryRevision{}, federation.RegistryRevision{}, false
+	}
+	for _, b := range snap.EffectiveBindings {
+		if b.Role == s.Binding {
+			if modelRev, ok := byID[b.ModelRevisionID]; ok && modelRev.DependencyID != nil {
+				if connRev, ok := byID[*modelRev.DependencyID]; ok && connRev.Kind == "connection" {
+					return connRev, modelRev, true
 				}
 			}
 		}
 	}
-	for _, rev := range snap.Revisions {
-		if rev.Kind == "connection" {
-			return rev, true
-		}
+	// Never implicitly fall back to the first connection revision when the
+	// requested binding/role is absent (C01).
+	return federation.RegistryRevision{}, federation.RegistryRevision{}, false
+}
+
+func tlsMaterialFromCred(cred federation.SecretMaterial) (providers.AutoTLSMaterial, string) {
+	var mat providers.AutoTLSMaterial
+	h := sha256.New()
+	if !cred.CustomCAPEM.Empty() {
+		ca := []byte(cred.CustomCAPEM.Reveal())
+		mat.CustomCAPEM = ca
+		_, _ = h.Write(ca)
 	}
-	return federation.RegistryRevision{}, false
+	_, _ = h.Write([]byte{0})
+	if !cred.ClientCertPEM.Empty() {
+		cert := []byte(cred.ClientCertPEM.Reveal())
+		mat.ClientCertPEM = cert
+		_, _ = h.Write(cert)
+	}
+	_, _ = h.Write([]byte{0})
+	if !cred.ClientKeyPEM.Empty() {
+		key := []byte(cred.ClientKeyPEM.Reveal())
+		mat.ClientKeyPEM = key
+		_, _ = h.Write(key)
+	}
+	return mat, hex.EncodeToString(h.Sum(nil))
 }
 
 func (s *CoreStep) Handle(ctx context.Context, t worker.Task) (worker.Commit, error) {
@@ -82,12 +105,17 @@ func (s *CoreStep) Handle(ctx context.Context, t worker.Task) (worker.Commit, er
 			return nil, providerstep.Classified(jobs.ClassBlockedAuthPaymentConfig, "core_credential_unavailable", "pinned Core credential unavailable", nil)
 		}
 
-		// When BuildCore is configured, wire the exact pinned Connection revision
-		// + gated auto-TLS HTTP client directly into the provider handler.
-		if s.BuildCore != nil && s.Pool != nil {
-			connRev, ok := s.findConnectionRevision(snap.Snapshot)
+		// In integrated mode (or whenever BuildCore is supplied), require a
+		// real snapshot-backed builder and transport pool. Never silently fall
+		// back to legacy Next (C01).
+		if s.BuildCore == nil || s.Pool == nil {
+			if s.Integrated {
+				return nil, providerstep.Classified(jobs.ClassBlockedAuthPaymentConfig, "core_builder_missing", "integrated mode requires a snapshot-backed provider builder and client pool", nil)
+			}
+		} else {
+			connRev, _, ok := s.findConnectionRevision(snap.Snapshot)
 			if !ok {
-				return nil, providerstep.Classified(jobs.ClassBlockedAuthPaymentConfig, "connection_missing", "execution snapshot lacks a pinned connection revision", nil)
+				return nil, providerstep.Classified(jobs.ClassBlockedAuthPaymentConfig, "connection_missing", "execution snapshot lacks a pinned connection revision for role "+s.Binding, nil)
 			}
 			var settings map[string]any
 			if err := json.Unmarshal(connRev.Settings, &settings); err != nil {
@@ -95,6 +123,7 @@ func (s *CoreStep) Handle(ctx context.Context, t worker.Task) (worker.Commit, er
 			}
 			endpoint, _ := settings["endpoint"].(string)
 			credRef, _ := settings["credential_ref"].(string)
+			tlsPolicyRef, _ := settings["tls_policy_ref"].(string)
 			credVer := 0
 			switch v := settings["credential_version"].(type) {
 			case float64:
@@ -102,17 +131,36 @@ func (s *CoreStep) Handle(ctx context.Context, t worker.Task) (worker.Commit, er
 			case int:
 				credVer = v
 			}
+			tlsPolicyVer := 0
+			switch v := settings["tls_policy_version"].(type) {
+			case float64:
+				tlsPolicyVer = int(v)
+			case int:
+				tlsPolicyVer = v
+			}
 			timeout := 30 * time.Second
 			if secs, ok := settings["read_timeout_seconds"].(float64); ok && secs > 0 && secs <= 120 {
 				timeout = time.Duration(secs) * time.Second
+			}
+			var tlsMat providers.AutoTLSMaterial
+			var tlsHash string
+			if credRef != "" {
+				cred, ok := creds[credRef]
+				if !ok {
+					return nil, providerstep.Classified(jobs.ClassBlockedAuthPaymentConfig, "core_credential_unavailable", "pinned credential missing from resolved bundle", nil)
+				}
+				tlsMat, tlsHash = tlsMaterialFromCred(cred)
 			}
 			key := execution.ClientPoolKey{
 				ConnectionRevisionID: connRev.ID,
 				CredentialRef:        credRef,
 				CredentialVersion:    credVer,
+				TLSPolicyRef:         tlsPolicyRef,
+				TLSPolicyVersion:     tlsPolicyVer,
+				TLSMaterialHash:      tlsHash,
 				Endpoint:             endpoint,
 			}
-			httpClient, _, err := s.Pool.ClientForJob(ctx, t.Job.ID, key, providers.AutoTLSMaterial{}, timeout)
+			httpClient, _, err := s.Pool.ClientForJob(ctx, t.Job.ID, key, tlsMat, timeout)
 			if err != nil {
 				return nil, providerstep.Classified(jobs.ClassBlockedAuthPaymentConfig, "core_transport_unavailable", "failed to build gated Core transport", nil)
 			}

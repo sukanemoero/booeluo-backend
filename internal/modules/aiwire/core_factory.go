@@ -1,0 +1,326 @@
+package aiwire
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"log/slog"
+	"net/http"
+	"strconv"
+	"strings"
+
+	"github.com/sukanemoero/booeluo-backend/internal/core/federation"
+	"github.com/sukanemoero/booeluo-backend/internal/core/jobs"
+	"github.com/sukanemoero/booeluo-backend/internal/core/secrets"
+	"github.com/sukanemoero/booeluo-backend/internal/infrastructure/budget"
+	"github.com/sukanemoero/booeluo-backend/internal/infrastructure/providers"
+	"github.com/sukanemoero/booeluo-backend/internal/modules/providerstep"
+)
+
+// ResolvedBinding holds the exact pinned Connection revision, Model revision,
+// effective parameters, dialect, and provider Client derived strictly from an
+// authorized Core ExecutionSnapshot (no legacy/YAML fallback).
+type ResolvedBinding struct {
+	Role                string
+	ConnectionRevision  federation.RegistryRevision
+	ModelRevision       federation.RegistryRevision
+	Endpoint            string
+	Dialect             providers.Dialect
+	ModelCode           string
+	MaxOutputTokens     int
+	EffectiveParameters map[string]any
+	CredentialRef       string
+	CredentialVersion   int
+	Client              *providers.Client
+	Profile             jobs.Profile
+	Guard               providerstep.Guard
+	Routing             providers.Routing
+	Prices              providers.Prices
+}
+
+// ResolveSnapshotBinding resolves the exact binding for role from snap,
+// builds a gated *providers.Client backed by httpClient (which already carries
+// DispatchGate + SSRF pinning + auto-TLS), and computes effective parameters
+// with strict precedence:
+//
+//	model default_params -> model max_output_tokens -> profile overrides -> binding overrides
+func ResolveSnapshotBinding(
+	snap federation.StoredSnapshot,
+	role string,
+	creds map[string]federation.SecretMaterial,
+	httpClient *http.Client,
+	log *slog.Logger,
+) (*ResolvedBinding, error) {
+	if role == "" {
+		return nil, errors.New("aiwire: binding role is required")
+	}
+	if httpClient == nil {
+		return nil, errors.New("aiwire: gated http client is required")
+	}
+	byID := make(map[int64]federation.RegistryRevision, len(snap.Snapshot.Revisions))
+	for _, rev := range snap.Snapshot.Revisions {
+		byID[rev.ID] = rev
+	}
+	var matched *federation.EffectiveBinding
+	for i := range snap.Snapshot.EffectiveBindings {
+		if snap.Snapshot.EffectiveBindings[i].Role == role {
+			matched = &snap.Snapshot.EffectiveBindings[i]
+			break
+		}
+	}
+	if matched == nil {
+		return nil, fmt.Errorf("aiwire: snapshot has no binding for role %q", role)
+	}
+	modelRev, ok := byID[matched.ModelRevisionID]
+	if !ok || modelRev.Kind != "model" {
+		return nil, fmt.Errorf("aiwire: snapshot missing model revision %d for role %q", matched.ModelRevisionID, role)
+	}
+	if modelRev.DependencyID == nil {
+		return nil, fmt.Errorf("aiwire: model revision %d lacks connection dependency", modelRev.ID)
+	}
+	connRev, ok := byID[*modelRev.DependencyID]
+	if !ok || connRev.Kind != "connection" {
+		return nil, fmt.Errorf("aiwire: snapshot missing connection revision %d for model %d", *modelRev.DependencyID, modelRev.ID)
+	}
+
+	var connSettings map[string]any
+	if err := json.Unmarshal(connRev.Settings, &connSettings); err != nil {
+		return nil, fmt.Errorf("aiwire: invalid connection settings JSON: %w", err)
+	}
+	var modelSettings map[string]any
+	if err := json.Unmarshal(modelRev.Settings, &modelSettings); err != nil {
+		return nil, fmt.Errorf("aiwire: invalid model settings JSON: %w", err)
+	}
+
+	endpoint, _ := connSettings["endpoint"].(string)
+	endpoint = strings.TrimSpace(endpoint)
+	if endpoint == "" {
+		return nil, errors.New("aiwire: connection endpoint is empty")
+	}
+	modelCode, _ := modelSettings["model_code"].(string)
+	modelCode = strings.TrimSpace(modelCode)
+	if modelCode == "" {
+		return nil, errors.New("aiwire: model_code is empty")
+	}
+
+	dialect := providers.DialectOpenAICompatible
+	if p, ok := connSettings["provider"].(string); ok && p == "openrouter" {
+		dialect = providers.DialectOpenRouter
+	}
+	credRef, _ := connSettings["credential_ref"].(string)
+	credVer := connRev.CredentialVersion
+	if v, ok := connSettings["credential_version"].(float64); ok && v > 0 {
+		credVer = int(v)
+	}
+	var key secrets.Secret
+	if credRef != "" {
+		mat, ok := creds[credRef]
+		if !ok {
+			return nil, fmt.Errorf("aiwire: missing resolved credential for %q", credRef)
+		}
+		key = mat.Value
+	}
+
+	// Parameter precedence: model default_params -> model max_output_tokens -> effective_parameters
+	effParams := make(map[string]any)
+	if dp, ok := modelSettings["default_params"].(map[string]any); ok {
+		for k, v := range dp {
+			effParams[k] = v
+		}
+	}
+	if mot, ok := modelSettings["max_output_tokens"].(float64); ok && mot > 0 {
+		effParams["max_output_tokens"] = int(mot)
+	}
+	ep := matched.EffectiveParameters
+	if ep.Temperature != nil {
+		effParams["temperature"] = *ep.Temperature
+	}
+	if ep.TopP != nil {
+		effParams["top_p"] = *ep.TopP
+	}
+	if ep.MaxOutputTokens != nil && *ep.MaxOutputTokens > 0 {
+		effParams["max_output_tokens"] = *ep.MaxOutputTokens
+	}
+	maxTokens := 1024
+	switch v := effParams["max_output_tokens"].(type) {
+	case int:
+		if v > 0 {
+			maxTokens = v
+		}
+	case float64:
+		if v > 0 {
+			maxTokens = int(v)
+		}
+	}
+
+	var caps []providers.Capability
+	if rawCaps, ok := connSettings["capabilities"].([]any); ok {
+		for _, rc := range rawCaps {
+			if s, ok := rc.(string); ok {
+				caps = append(caps, providers.Capability(s))
+			}
+		}
+	}
+	if len(caps) == 0 {
+		caps = []providers.Capability{
+			providers.CapVision,
+			providers.CapEmbeddingText,
+			providers.CapEmbeddingImage,
+			providers.CapEmbeddingMixed,
+			providers.CapRerankText,
+		}
+	}
+	connName := fmt.Sprintf("core-conn-%d", connRev.ResourceID)
+	conn := providers.Connection{
+		Name:         connName,
+		Dialect:      dialect,
+		BaseURL:      endpoint,
+		Capabilities: caps,
+	}
+	cl, err := providers.NewGatedCoreClient(conn, key, httpClient)
+	if err != nil {
+		return nil, err
+	}
+
+	profileID := fmt.Sprintf("core-profile-%d-rev-%d", snap.CoreResourceID, modelRev.ID)
+	profile := jobs.Profile{
+		ID:            profileID,
+		Provider:      connName,
+		Model:         modelCode,
+		ModelRevision: strconv.FormatInt(modelRev.ID, 10),
+		Connection:    connName,
+	}
+
+	var prices providers.Prices
+	if pm, ok := modelSettings["pricing"].(map[string]any); ok {
+		if in, ok := pm["input_per_1m_usd"].(float64); ok && in >= 0 {
+			prices.PromptPerM = strconv.FormatFloat(in, 'f', -1, 64)
+		}
+		if out, ok := pm["output_per_1m_usd"].(float64); ok && out >= 0 {
+			prices.CompletionPerM = strconv.FormatFloat(out, 'f', -1, 64)
+		}
+		if prov, ok := pm["provenance"].(string); ok {
+			prices.Snapshot = prov
+		}
+	}
+
+	_ = log
+	return &ResolvedBinding{
+		Role:                role,
+		ConnectionRevision:  connRev,
+		ModelRevision:       modelRev,
+		Endpoint:            endpoint,
+		Dialect:             dialect,
+		ModelCode:           modelCode,
+		MaxOutputTokens:     maxTokens,
+		EffectiveParameters: effParams,
+		CredentialRef:       credRef,
+		CredentialVersion:   credVer,
+		Client:              cl,
+		Profile:             profile,
+		Guard: providerstep.Guard{
+			Connection: connName,
+			Dialect:    string(dialect),
+			Billing:    budget.BillingEstimated,
+		},
+		Prices: prices,
+	}, nil
+}
+
+// BuildCoreVisionAdapter constructs a production providers.Vision adapter from
+// a ResolvedBinding backed by an authorized Core snapshot and gated transport.
+func BuildCoreVisionAdapter(b *ResolvedBinding) (*providers.Vision, providers.VisionConfig, error) {
+	if b == nil || b.Client == nil {
+		return nil, providers.VisionConfig{}, errors.New("aiwire: resolved binding is required")
+	}
+	cfg := providers.VisionConfig{
+		Model:     b.ModelCode,
+		MaxTokens: b.MaxOutputTokens,
+		Routing:   b.Routing,
+		Prices:    b.Prices,
+	}
+	adapter, err := providers.NewVision(b.Client, cfg)
+	if err != nil {
+		return nil, providers.VisionConfig{}, err
+	}
+	return adapter, cfg, nil
+}
+
+// BuildCoreContentRatingAdapter constructs a production providers.ContentRating
+// adapter from a ResolvedBinding backed by an authorized Core snapshot.
+func BuildCoreContentRatingAdapter(b *ResolvedBinding) (*providers.ContentRating, providers.ChatJSONConfig, error) {
+	if b == nil || b.Client == nil {
+		return nil, providers.ChatJSONConfig{}, errors.New("aiwire: resolved binding is required")
+	}
+	cfg := providers.ChatJSONConfig{
+		Model:     b.ModelCode,
+		MaxTokens: b.MaxOutputTokens,
+		Routing:   b.Routing,
+		Prices:    b.Prices,
+	}
+	adapter, err := providers.NewContentRating(b.Client, cfg)
+	if err != nil {
+		return nil, providers.ChatJSONConfig{}, err
+	}
+	return adapter, cfg, nil
+}
+
+// BuildCoreRegionsAdapter constructs a production providers.VLMDetector
+// adapter from a ResolvedBinding backed by an authorized Core snapshot.
+func BuildCoreRegionsAdapter(b *ResolvedBinding) (*providers.VLMDetector, providers.VLMDetectorConfig, error) {
+	if b == nil || b.Client == nil {
+		return nil, providers.VLMDetectorConfig{}, errors.New("aiwire: resolved binding is required")
+	}
+	cfg := providers.VLMDetectorConfig{
+		Model:     b.ModelCode,
+		MaxTokens: b.MaxOutputTokens,
+		Routing:   b.Routing,
+		Prices:    b.Prices,
+	}
+	adapter, err := providers.NewVLMDetector(b.Client, cfg)
+	if err != nil {
+		return nil, providers.VLMDetectorConfig{}, err
+	}
+	return adapter, cfg, nil
+}
+
+// BuildCoreCompareAdapter constructs a production providers.Compare adapter
+// from a ResolvedBinding backed by an authorized Core snapshot.
+func BuildCoreCompareAdapter(b *ResolvedBinding) (*providers.Compare, providers.CompareConfig, error) {
+	if b == nil || b.Client == nil {
+		return nil, providers.CompareConfig{}, errors.New("aiwire: resolved binding is required")
+	}
+	cfg := providers.CompareConfig{
+		Model:     b.ModelCode,
+		MaxTokens: b.MaxOutputTokens,
+		Routing:   b.Routing,
+		Prices:    b.Prices,
+	}
+	adapter, err := providers.NewCompare(b.Client, cfg)
+	if err != nil {
+		return nil, providers.CompareConfig{}, err
+	}
+	return adapter, cfg, nil
+}
+
+// BuildCoreEmbeddingAdapter constructs a production providers.Embeddings
+// adapter from a ResolvedBinding backed by an authorized Core snapshot.
+func BuildCoreEmbeddingAdapter(b *ResolvedBinding, dims int) (*providers.Embeddings, providers.EmbeddingConfig, error) {
+	if b == nil || b.Client == nil {
+		return nil, providers.EmbeddingConfig{}, errors.New("aiwire: resolved binding is required")
+	}
+	cfg := providers.EmbeddingConfig{
+		Model:      b.ModelCode,
+		Dimensions: dims,
+		Routing:    b.Routing,
+		Prices:     b.Prices,
+	}
+	adapter, err := providers.NewEmbeddings(b.Client, cfg)
+	if err != nil {
+		return nil, providers.EmbeddingConfig{}, err
+	}
+	return adapter, cfg, nil
+}
+
+func _(_ context.Context) {}

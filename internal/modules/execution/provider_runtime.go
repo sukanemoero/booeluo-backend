@@ -33,6 +33,7 @@ type ClientPoolKey struct {
 	CredentialVersion    int
 	TLSPolicyRef         string
 	TLSPolicyVersion     int
+	TLSMaterialHash      string
 	Endpoint             string
 }
 
