@@ -42,20 +42,17 @@ import (
 	"flag"
 	"fmt"
 	"log/slog"
-	"net/http"
 	"os"
 	"os/signal"
 	"syscall"
 	"time"
 
 	"github.com/sukanemoero/booeluo-backend/internal/core/config"
-	"github.com/sukanemoero/booeluo-backend/internal/core/federation"
 	corehealth "github.com/sukanemoero/booeluo-backend/internal/core/health"
 	coreheartbeat "github.com/sukanemoero/booeluo-backend/internal/core/heartbeat"
 	"github.com/sukanemoero/booeluo-backend/internal/core/jobs"
 	"github.com/sukanemoero/booeluo-backend/internal/core/lifecycle"
 	"github.com/sukanemoero/booeluo-backend/internal/core/logging"
-	"github.com/sukanemoero/booeluo-backend/internal/core/provider"
 	"github.com/sukanemoero/booeluo-backend/internal/core/secrets"
 	"github.com/sukanemoero/booeluo-backend/internal/infrastructure/aiendpoint"
 	"github.com/sukanemoero/booeluo-backend/internal/infrastructure/coreclient"
@@ -63,7 +60,6 @@ import (
 	"github.com/sukanemoero/booeluo-backend/internal/infrastructure/natsjs"
 	"github.com/sukanemoero/booeluo-backend/internal/infrastructure/peertls"
 	"github.com/sukanemoero/booeluo-backend/internal/infrastructure/postgres"
-	"github.com/sukanemoero/booeluo-backend/internal/infrastructure/providers"
 	"github.com/sukanemoero/booeluo-backend/internal/infrastructure/securityclient"
 	"github.com/sukanemoero/booeluo-backend/internal/modules/aiwire"
 	"github.com/sukanemoero/booeluo-backend/internal/modules/embedding"
@@ -297,10 +293,14 @@ func serve(ctx context.Context, cfg *config.Config, log *slog.Logger) (err error
 	if err != nil {
 		return err
 	}
+	// P0 is the local mock/fixture contract, never a remote inference adapter.
+	// Core snapshots are served by the verified P2 derivative/vector pipeline.
 	var h worker.Handler = baseHandler
+	var coreGate *execution.DispatchGate
+	var corePool *execution.CoreClientPool
+	var snapshotCreds *execution.SnapshotCredentialResolver
 	if cfg.Federation.IsIntegrated() || coreClient != nil {
 		snapshotStore := postgres.NewCoreSnapshotStore(pool)
-		var snapshotCreds *execution.SnapshotCredentialResolver
 		if cfg.Federation.OpenBao.Enabled {
 			bao, err := securityclient.NewOpenBaoClient(securityclient.OpenBaoConfig{
 				Address:     cfg.Federation.OpenBao.Address,
@@ -328,56 +328,16 @@ func serve(ctx context.Context, cfg *config.Config, log *slog.Logger) (err error
 				return fmt.Errorf("worker-embedding snapshot credential resolver: %w", err)
 			}
 		}
-		var gate *execution.DispatchGate
 		if coreClient != nil {
-			gate = execution.NewDispatchGate(snapshotStore, coreClient, embeddingJobCanceler{store: postgres.NewJobStore(pool)})
+			coreGate = execution.NewDispatchGate(snapshotStore, coreClient, embeddingJobCanceler{store: postgres.NewJobStore(pool)})
 		}
 		pol, err := aiendpoint.NewDynamic(aiendpoint.DynamicOptions{AllowPublicHTTPS: true})
 		if err != nil {
 			return fmt.Errorf("worker-embedding dynamic endpoint policy: %w", err)
 		}
-		corePool := execution.NewCoreClientPool(gate, pol)
+		corePool = execution.NewCoreClientPool(coreGate, pol)
 		defer corePool.Close()
-		h = &aiwire.CoreStep{
-			Name:       jobs.P0EmbeddingStep,
-			Binding:    "embedding",
-			Integrated: cfg.Federation.IsIntegrated(),
-			Gate:       gate,
-			Resolver:   snapshotCreds,
-			Pool:       corePool,
-			BuildCore: func(_ context.Context, snap federation.StoredSnapshot, creds map[string]federation.SecretMaterial, httpClient *http.Client) (worker.Handler, error) {
-				rb, err := aiwire.ResolveSnapshotBinding(snap, "embedding", creds, httpClient, log)
-				if err != nil {
-					return nil, err
-				}
-				if rb.EmbeddingDimensions < 1 {
-					return nil, errors.New("embedding model revision lacks positive embedding_dimensions")
-				}
-				hasEmbedCap := len(rb.Capabilities) == 0
-				for _, c := range rb.Capabilities {
-					if c == "embeddings" || c == "embedding" {
-						hasEmbedCap = true
-						break
-					}
-				}
-				if !hasEmbedCap {
-					return nil, errors.New("embedding model revision does not declare embeddings capability")
-				}
-				adapter, _, err := aiwire.BuildCoreEmbeddingAdapter(rb, rb.EmbeddingDimensions)
-				if err != nil {
-					return nil, err
-				}
-				realProfile := rb.Profile
-				realProfile.Capability = jobs.CapabilityEmbedding
-				realProfile.Dimension = rb.EmbeddingDimensions
-				return embedding.New(assetStore, profiles, steps, embedInput, &coreSnapshotEmbedder{
-					profile: realProfile,
-					adapter: adapter,
-				}, log)
-			},
-			Next: baseHandler,
-		}
-		log.Info("worker-embedding Core snapshot gate enabled", "integrated", cfg.Federation.IsIntegrated())
+		log.Info("worker-embedding Core snapshot gate enabled for P2", "integrated", cfg.Federation.IsIntegrated())
 	}
 	rt, err := worker.New(src, steps, postgres.NewJobStore(pool), h, opts)
 	if err != nil {
@@ -388,8 +348,12 @@ func serve(ctx context.Context, cfg *config.Config, log *slog.Logger) (err error
 		{Name: "nats-connection", Run: conn.Wait},
 	}
 	var p2 *p2Runtimes
-	if cfg.ProvidersEnabled() {
+	if cfg.Federation.IsIntegrated() {
+		p2, err = startCoreP2(startCtx, cfg, pool, conn, profiles, coreGate, snapshotCreds, corePool, opts, log)
+	} else if cfg.ProvidersEnabled() {
 		p2, err = startP2(startCtx, cfg, pool, conn, profiles, opts, log)
+	}
+	if cfg.Federation.IsIntegrated() || cfg.ProvidersEnabled() {
 		if err != nil {
 			return err
 		}
@@ -517,27 +481,3 @@ func (a embeddingJobCanceler) RequestCancel(ctx context.Context, jobID string) e
 	return err
 }
 
-// coreSnapshotEmbedder adapts a real snapshot-backed providers.Embeddings
-// client to embedding.Embedder so integrated mode never falls back to mock.
-type coreSnapshotEmbedder struct {
-	profile jobs.Profile
-	adapter *providers.Embeddings
-}
-
-func (e *coreSnapshotEmbedder) Profile() jobs.Profile { return e.profile }
-
-func (e *coreSnapshotEmbedder) Embed(ctx context.Context, data []byte) ([]float32, error) {
-	if e.adapter == nil {
-		return nil, errors.New("core embedding adapter not initialized")
-	}
-	res, err := e.adapter.Embed(ctx, provider.EmbedRequest{
-		Items: []provider.EmbedItem{{Text: string(data)}},
-	})
-	if err != nil {
-		return nil, err
-	}
-	if len(res.Vectors) != 1 || len(res.Vectors[0]) == 0 {
-		return nil, errors.New("core embedding adapter returned empty vector")
-	}
-	return res.Vectors[0], nil
-}

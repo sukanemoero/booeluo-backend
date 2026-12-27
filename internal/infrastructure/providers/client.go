@@ -103,6 +103,42 @@ func NewGatedCoreClient(conn Connection, key secrets.Secret, httpClient *http.Cl
 	return &Client{conn: conn, http: httpClient, key: key, now: time.Now, managed: true}, nil
 }
 
+// WithCoreInferenceCheck adds a mandatory final check to a snapshot client.
+// It preserves the existing pinned TLS/SSRF and live Core authorization
+// transport. A plan-only or transport-less client cannot be upgraded.
+func (c *Client) WithCoreInferenceCheck(check func(context.Context) error) (*Client, error) {
+	if c == nil || !c.managed || c.planOnly || c.http == nil || c.http.Transport == nil || check == nil {
+		return nil, ErrManagedDispatch
+	}
+	paths := make(map[string]bool)
+	for _, rel := range []string{c.conn.Paths.Chat, c.conn.Paths.Embeddings, c.conn.Paths.Rerank} {
+		target, err := c.conn.endpoint(rel)
+		if err != nil {
+			return nil, err
+		}
+		paths[target] = true
+	}
+	hc := *c.http
+	hc.Transport = &coreInferenceTransport{base: c.http.Transport, check: check, paths: paths}
+	hc.CheckRedirect = func(*http.Request, []*http.Request) error { return errRedirect }
+	next := *c
+	next.http = &hc
+	return &next, nil
+}
+
+type coreInferenceTransport struct {
+	base http.RoundTripper
+	check func(context.Context) error
+	paths map[string]bool
+}
+
+func (t *coreInferenceTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+	if req.Method != http.MethodPost || !t.paths[req.URL.String()] || t.check(req.Context()) != nil {
+		return nil, ErrManagedDispatch
+	}
+	return t.base.RoundTrip(req)
+}
+
 // NewCorePlanClient constructs a credential-free client for compiling a Core
 // execution graph. Unlike file-based plan clients, it creates no transport,
 // reads no credential files, and performs no network I/O. postJSON refuses

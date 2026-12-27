@@ -96,9 +96,15 @@ func managedVisionRuntimes(ctx context.Context,cfg config.VisionConfig,pool *pgx
 		return &derivatives.Source{Artifacts: attrs, Files: arts, Conditional: conditional}
 	}
 	buildCoreHandler := func(step, binding string) aiwire.CoreBuildFunc {
-		return func(_ context.Context, snap federation.StoredSnapshot, creds map[string]federation.SecretMaterial, httpClient *http.Client) (worker.Handler, error) {
+		return func(ctx context.Context, snap federation.StoredSnapshot, creds map[string]federation.SecretMaterial, httpClient *http.Client) (worker.Handler, error) {
 			rb, err := aiwire.ResolveSnapshotBinding(snap, binding, creds, httpClient, log)
 			if err != nil {
+				return nil, err
+			}
+			if corePool == nil {
+				return nil, errors.New("Core transport unavailable")
+			}
+			if err := aiwire.BindCoreBudget(ctx, rb, corePool.Policy, aiwire.PostgresDeps(pool, log)); err != nil {
 				return nil, err
 			}
 			switch step {

@@ -40,6 +40,7 @@ type ResolvedBinding struct {
 	EffectiveParameters map[string]any
 	CredentialRef       string
 	CredentialVersion   int
+	HasAPIKey           bool
 	Client              *providers.Client
 	Profile             jobs.Profile
 	Guard               providerstep.Guard
@@ -283,6 +284,7 @@ func resolveSnapshotBinding(snap federation.StoredSnapshot, role string, creds m
 		EffectiveParameters: effParams,
 		CredentialRef:       credRef,
 		CredentialVersion:   credVer,
+		HasAPIKey:           !key.Empty(),
 		Client:              cl,
 		Guard: providerstep.Guard{
 			Connection: connName,
