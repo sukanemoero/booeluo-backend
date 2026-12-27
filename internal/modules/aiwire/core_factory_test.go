@@ -436,7 +436,7 @@ func TestCoreCapabilityTranslationAndRerank(t *testing.T) {
 	if _, _, err := BuildCoreEmbeddingAdapter(b, b.EmbeddingDimensions); err != nil {
 		t.Fatal(err)
 	}
-	snap.Snapshot.Revisions[1].Settings = json.RawMessage(`{"model_code":"demo","capabilities":["embeddings"],"modalities":["text"],"routing":{"only":["google-ai-studio"]}}`)
+	snap.Snapshot.Revisions[1].Settings = json.RawMessage(`{"model_code":"demo","capabilities":["embeddings"],"modalities":["text"],"embedding_dimensions":1536,"routing":{"only":["google-ai-studio"]}}`)
 	b, err = ResolveSnapshotBinding(snap, "embedding", nil, &http.Client{}, nil)
 	if err != nil || b.Client.Connection().Supports(providers.CapEmbeddingImage) {
 		t.Fatalf("text-only embedding must not permit image dispatch: %v", err)

@@ -35,6 +35,7 @@ type ResolvedBinding struct {
 	TopP                *float64
 	ContentRatingContract string
 	EmbeddingDimensions int
+	ConditionalPreprocessing bool
 	Capabilities        []string
 	EffectiveParameters map[string]any
 	CredentialRef       string
@@ -59,10 +60,15 @@ func ResolveSnapshotBinding(
 	httpClient *http.Client,
 	log *slog.Logger,
 ) (*ResolvedBinding, error) {
+	return resolveSnapshotBinding(snap, role, creds, httpClient, log, false)
+}
+
+func resolveSnapshotBinding(snap federation.StoredSnapshot, role string, creds map[string]federation.SecretMaterial,
+	httpClient *http.Client, log *slog.Logger, planOnly bool) (*ResolvedBinding, error) {
 	if role == "" {
 		return nil, errors.New("aiwire: binding role is required")
 	}
-	if httpClient == nil {
+	if !planOnly && httpClient == nil {
 		return nil, errors.New("aiwire: gated http client is required")
 	}
 	byID := make(map[int64]federation.RegistryRevision, len(snap.Snapshot.Revisions))
@@ -134,10 +140,13 @@ func ResolveSnapshotBinding(
 		credVer = int(v)
 	}
 	var key secrets.Secret
-	if credRef != "" {
+	if credRef != "" && !planOnly {
 		mat, ok := creds[credRef]
 		if !ok {
 			return nil, fmt.Errorf("aiwire: missing resolved credential for %q", credRef)
+		}
+		if credVer > 0 && mat.Version != credVer {
+			return nil, errors.New("aiwire: resolved credential version differs from snapshot pin")
 		}
 		key = mat.Value
 	}
@@ -195,8 +204,13 @@ func ResolveSnapshotBinding(
 	}
 	caps := coreRequestCapabilities(connSettings, modelSettings)
 	connName := fmt.Sprintf("core-conn-%d", connRev.ResourceID)
+	target, _ := connSettings["provider"].(string)
+	if target == "" || target == "openai_compatible" {
+		target = "custom"
+	}
 	conn := providers.Connection{
 		Name:         connName,
+		Target:       target,
 		Dialect:      dialect,
 		BaseURL:      endpoint,
 		Capabilities: caps,
@@ -205,18 +219,14 @@ func ResolveSnapshotBinding(
 	if limit, ok := connSettings["max_request_bytes"].(float64); ok && limit >= 1024 && limit <= 16777216 {
 		conn.MaxRequestBytes = int64(limit)
 	}
-	cl, err := providers.NewGatedCoreClient(conn, key, httpClient)
+	var cl *providers.Client
+	if planOnly {
+		cl, err = providers.NewCorePlanClient(conn)
+	} else {
+		cl, err = providers.NewGatedCoreClient(conn, key, httpClient)
+	}
 	if err != nil {
 		return nil, err
-	}
-
-	profileID := fmt.Sprintf("core-profile-%d-rev-%d", snap.CoreResourceID, modelRev.ID)
-	profile := jobs.Profile{
-		ID:            profileID,
-		Provider:      connName,
-		Model:         modelCode,
-		ModelRevision: strconv.FormatInt(modelRev.ID, 10),
-		Connection:    connName,
 	}
 
 	var prices providers.Prices
@@ -249,8 +259,12 @@ func ResolveSnapshotBinding(
 	}
 
 	contract, _ := modelSettings["content_rating_contract"].(string)
+	preprocessing, _ := modelSettings["preprocessing_version"].(string)
+	if preprocessing != "" && preprocessing != "remote-whole-1536" && preprocessing != "conditional-v2" {
+		return nil, errors.New("aiwire: unsupported preprocessing_version")
+	}
 	_ = log
-	return &ResolvedBinding{
+	resolved := &ResolvedBinding{
 		Role:                role,
 		ConnectionRevision:  connRev,
 		ModelRevision:       modelRev,
@@ -264,12 +278,12 @@ func ResolveSnapshotBinding(
 		TopP: topP,
 		ContentRatingContract: contract,
 		EmbeddingDimensions: embeddingDims,
+		ConditionalPreprocessing: preprocessing == "conditional-v2",
 		Capabilities:        modelCaps,
 		EffectiveParameters: effParams,
 		CredentialRef:       credRef,
 		CredentialVersion:   credVer,
 		Client:              cl,
-		Profile:             profile,
 		Guard: providerstep.Guard{
 			Connection: connName,
 			Dialect:    string(dialect),
@@ -277,7 +291,11 @@ func ResolveSnapshotBinding(
 		},
 		Routing: routing,
 		Prices: prices,
-	}, nil
+	}
+	if err := materializeCoreProfile(snap, resolved, modelSettings, target); err != nil {
+		return nil, err
+	}
+	return resolved, nil
 }
 
 // BuildCoreVisionAdapter constructs a production providers.Vision adapter from

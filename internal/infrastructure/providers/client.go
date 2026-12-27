@@ -103,6 +103,18 @@ func NewGatedCoreClient(conn Connection, key secrets.Secret, httpClient *http.Cl
 	return &Client{conn: conn, http: httpClient, key: key, now: time.Now, managed: true}, nil
 }
 
+// NewCorePlanClient constructs a credential-free client for compiling a Core
+// execution graph. Unlike file-based plan clients, it creates no transport,
+// reads no credential files, and performs no network I/O. postJSON refuses
+// every send before touching the transport.
+func NewCorePlanClient(conn Connection) (*Client, error) {
+	conn = conn.withDefaults()
+	if err := conn.validate(false); err != nil {
+		return nil, err
+	}
+	return &Client{conn: conn, now: time.Now, planOnly: true}, nil
+}
+
 // Connection returns the validated connection (no secret).
 func (c *Client) Connection() Connection { return c.conn }
 

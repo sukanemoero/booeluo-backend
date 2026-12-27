@@ -92,8 +92,8 @@ func managedVisionRuntimes(ctx context.Context,cfg config.VisionConfig,pool *pgx
 		out=append(out,s4Runtime{name:name,health:health,rt:rt})
 		return nil
 	}
-	coreSource := func() *derivatives.Source {
-		return &derivatives.Source{Artifacts: attrs, Files: arts, Conditional: false}
+	coreSource := func(conditional bool) *derivatives.Source {
+		return &derivatives.Source{Artifacts: attrs, Files: arts, Conditional: conditional}
 	}
 	buildCoreHandler := func(step, binding string) aiwire.CoreBuildFunc {
 		return func(_ context.Context, snap federation.StoredSnapshot, creds map[string]federation.SecretMaterial, httpClient *http.Client) (worker.Handler, error) {
@@ -108,7 +108,7 @@ func managedVisionRuntimes(ctx context.Context,cfg config.VisionConfig,pool *pgx
 					return nil, err
 				}
 				return vision.New(vision.Options{
-					Profile: rb.Profile, Revisions: attrs, Profiles: profiles, Derivatives: coreSource(),
+					Profile: rb.Profile, Revisions: attrs, Profiles: profiles, Derivatives: coreSource(rb.ConditionalPreprocessing),
 					Recognizer: adapter, Commit: visionCommitter{semanticStore}, Transfer: ts,
 					Routing: c.Routing, Upstream: c.Routing.Upstream(), Price: c.Prices.Snapshot,
 					Bounds: budget.FormatBounds("max_tokens", c.MaxTokens), Guard: rb.Guard, Log: log,
@@ -119,7 +119,7 @@ func managedVisionRuntimes(ctx context.Context,cfg config.VisionConfig,pool *pgx
 					return nil, err
 				}
 				return contentrating.New(contentrating.Options{
-					Profile: rb.Profile, Profiles: profiles, Revisions: attrs, Derivatives: coreSource(),
+					Profile: rb.Profile, Profiles: profiles, Revisions: attrs, Derivatives: coreSource(rb.ConditionalPreprocessing),
 					Recognizer: adapter, Transfer: ts, Guard: rb.Guard, Commit: ratingCommitter{semanticStore},
 					Routing: c.Routing, Upstream: c.Routing.Upstream(), Price: c.Prices.Snapshot,
 					Bounds: budget.FormatBounds("max_tokens", c.MaxTokens), Log: log,
@@ -132,7 +132,7 @@ func managedVisionRuntimes(ctx context.Context,cfg config.VisionConfig,pool *pgx
 				p := rb.Profile
 				return regions.NewDetectHandler(regions.DetectOptions{
 					Mode: mode, Policy: policy, Detector: adapter, Profile: &p,
-					Profiles: profiles, Revisions: attrs, Derivatives: coreSource(), Classifications: rs,
+					Profiles: profiles, Revisions: attrs, Derivatives: coreSource(rb.ConditionalPreprocessing), Classifications: rs,
 					Transfer: ts, Guard: rb.Guard, Commit: rs,
 					Routing: c.Routing, Upstream: c.Routing.Upstream(), Price: c.Prices.Snapshot,
 					Bounds: budget.FormatBounds("max_regions", c.MaxRegions), Log: log,
@@ -143,7 +143,7 @@ func managedVisionRuntimes(ctx context.Context,cfg config.VisionConfig,pool *pgx
 					return nil, err
 				}
 				return comparison.NewPairHandler(comparison.PairOptions{
-					Profile: rb.Profile, Profiles: profiles, Revisions: attrs, Derivatives: coreSource(),
+					Profile: rb.Profile, Profiles: profiles, Revisions: attrs, Derivatives: coreSource(rb.ConditionalPreprocessing),
 					Transfer: ts, Comparer: adapter, Guard: rb.Guard, Store: cs,
 					Routing: c.Routing, Upstream: c.Routing.Upstream(), Price: c.Prices.Snapshot,
 					Bounds: budget.FormatBounds("max_tokens", c.MaxTokens), Log: log,

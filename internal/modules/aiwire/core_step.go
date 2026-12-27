@@ -113,6 +113,14 @@ func (s *CoreStep) Handle(ctx context.Context, t worker.Task) (worker.Commit, er
 				return nil, providerstep.Classified(jobs.ClassBlockedAuthPaymentConfig, "core_builder_missing", "integrated mode requires a snapshot-backed provider builder and client pool", nil)
 			}
 		} else {
+			// Direct Profile jobs must already carry the exact compiled worker
+			// identity. Never reinterpret a legacy step ID or a mutable selection.
+			if snap.Snapshot.SchemaVersion == 2 {
+				compiled, err := CompileCoreBinding(snap, s.Binding)
+				if err != nil || compiled.Profile.ID != t.Step.ProfileID {
+					return nil, providerstep.Classified(jobs.ClassBlockedAuthPaymentConfig, "profile_pin_mismatch", "job step is not bound to the exact compiled Core profile", nil)
+				}
+			}
 			connRev, _, ok := s.findConnectionRevision(snap.Snapshot)
 			if !ok {
 				return nil, providerstep.Classified(jobs.ClassBlockedAuthPaymentConfig, "connection_missing", "execution snapshot lacks a pinned connection revision for role "+s.Binding, nil)
