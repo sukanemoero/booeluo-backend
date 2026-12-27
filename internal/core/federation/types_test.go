@@ -103,3 +103,27 @@ func TestExecutionSnapshotValidation(t *testing.T) {
 		t.Fatalf("missing target strategy revision accepted: %v", err)
 	}
 }
+
+func TestSnapshotAcceptsOnlyTypedProviderRouting(t *testing.T) {
+	s := validSnapshot()
+	s.Revisions[0].Settings = json.RawMessage(`{"protocol":"https-json","endpoint":"https://provider.internal/v1","credential_ref":"security:k1","schema_version":1,"provider":"openrouter","routing":{"only":["venice/fp8"],"require_parameters":true,"data_collection":"deny"},"zero_data_retention":true}`)
+	s.Revisions[1].Settings = json.RawMessage(`{"model_code":"qwen/demo:free","routing":{"only":["venice/fp8"],"zdr":true}}`)
+	if err := s.Validate(); err != nil {
+		t.Fatalf("valid routed snapshot rejected: %v", err)
+	}
+	for _, routing := range []string{
+		`{"only":[]}`, `{"zdr":"true"}`, `{"api_key":"synthetic"}`,
+		`{"allow_fallbacks":true}`, `{"only":["nvidia","nvidia"]}`,
+	} {
+		bad := validSnapshot()
+		bad.Revisions[0].Settings = json.RawMessage(`{"protocol":"https-json","endpoint":"https://provider.internal/v1","credential_ref":"security:k1","routing":` + routing + `}`)
+		if !errors.Is(bad.Validate(), ErrInvalidSnapshot) {
+			t.Fatalf("invalid connection routing accepted: %s", routing)
+		}
+		bad = validSnapshot()
+		bad.Revisions[1].Settings = json.RawMessage(`{"model_code":"demo","routing":` + routing + `}`)
+		if !errors.Is(bad.Validate(), ErrInvalidSnapshot) {
+			t.Fatalf("invalid model routing accepted: %s", routing)
+		}
+	}
+}

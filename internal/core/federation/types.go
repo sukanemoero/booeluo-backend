@@ -318,6 +318,45 @@ type ExecutionSnapshot struct {
 	Revisions          []RegistryRevision `json:"revisions"`
 }
 
+var snapshotRouteSlug = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{0,63}(/[a-z0-9][a-z0-9._-]{0,63}){0,3}$`)
+
+// Validate the newly supported routing object at the snapshot trust boundary.
+// Never allow arbitrary nested request fields or secret material.
+func validSnapshotRouting(value any) bool {
+	fields, ok := value.(map[string]any)
+	if !ok {
+		return false
+	}
+	for key, raw := range fields {
+		switch key {
+		case "only":
+			slugs, ok := raw.([]any)
+			if !ok || len(slugs) < 1 || len(slugs) > 4 {
+				return false
+			}
+			seen := map[string]bool{}
+			for _, entry := range slugs {
+				slug, ok := entry.(string)
+				if !ok || !snapshotRouteSlug.MatchString(slug) || seen[slug] {
+					return false
+				}
+				seen[slug] = true
+			}
+		case "zdr", "require_parameters":
+			if _, ok := raw.(bool); !ok {
+				return false
+			}
+		case "data_collection":
+			if raw != "deny" {
+				return false
+			}
+		default:
+			return false
+		}
+	}
+	return true
+}
+
 // Validate enforces the pinned Core ExecutionSnapshot schema and security
 // invariants (HTTPS-only endpoints, valid opaque security: credential_refs,
 // no raw secret material embedded in connection settings).
@@ -361,11 +400,22 @@ func (s ExecutionSnapshot) Validate() error {
 				case "protocol", "endpoint", "credential_ref", "credential_version",
 					"provider", "dialect", "auth", "tls_policy_ref",
 					"connect_timeout_seconds", "read_timeout_seconds", "max_request_bytes",
-					"capabilities", "enabled":
+					"capabilities", "enabled", "schema_version", "routing", "zero_data_retention":
 				default:
 					// Reject unexpected fields such as api_key, secret, password, token.
 					return fmt.Errorf("%w: unexpected connection setting key %q", ErrInvalidSnapshot, k)
 				}
+			}
+			if version, exists := raw["schema_version"]; exists && version != float64(1) {
+				return fmt.Errorf("%w: unsupported connection schema_version", ErrInvalidSnapshot)
+			}
+			if zdr, exists := raw["zero_data_retention"]; exists {
+				if _, ok := zdr.(bool); !ok {
+					return fmt.Errorf("%w: zero_data_retention must be boolean", ErrInvalidSnapshot)
+				}
+			}
+			if routing, exists := raw["routing"]; exists && !validSnapshotRouting(routing) {
+				return fmt.Errorf("%w: invalid connection routing policy", ErrInvalidSnapshot)
 			}
 			var cs ConnectionSettings
 			if err := json.Unmarshal(rev.Settings, &cs); err != nil {
@@ -384,7 +434,15 @@ func (s ExecutionSnapshot) Validate() error {
 			if _, err := ParseCredentialRef(cs.CredentialRef); err != nil {
 				return fmt.Errorf("%w: %v", ErrInvalidSnapshot, err)
 			}
-		case "model", "profile":
+		case "model":
+			var raw map[string]any
+			if err := json.Unmarshal(rev.Settings, &raw); err != nil || raw == nil {
+				return fmt.Errorf("%w: invalid model settings JSON", ErrInvalidSnapshot)
+			}
+			if routing, exists := raw["routing"]; exists && !validSnapshotRouting(routing) {
+				return fmt.Errorf("%w: invalid model routing policy", ErrInvalidSnapshot)
+			}
+		case "profile":
 		case "strategy":
 			if rev.ResourceID == s.StrategyResourceID && rev.ID == s.StrategyRevisionID {
 				seenStrategy = true
