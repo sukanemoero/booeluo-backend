@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"slices"
 	"strings"
 
 	"github.com/sukanemoero/booeluo-backend/internal/core/federation"
@@ -35,6 +36,7 @@ type profileApplyBody struct{
 func(s *Server)applyCoreProfile(w http.ResponseWriter,r *http.Request,p *principal){
 	w.Header().Set("Cache-Control","no-store")
 	if !s.coreProfileApplyEnabled(){s.writeError(w,r,errNotEnabled);return}
+	if !slices.Contains(p.scopes,"backend.jobs.write"){s.writeError(w,r,errForbidden);return}
 	id,ok:=s.validID(w,r)
 	if !ok{return}
 	var b profileApplyBody
@@ -53,7 +55,7 @@ func(s *Server)applyCoreProfile(w http.ResponseWriter,r *http.Request,p *princip
 	claims,err:=s.opts.CoreTokenVerifier.VerifyAccessToken(r.Context(),raw)
 	if err!=nil{s.profileApplyError(w,r,err);return}
 	owner,err:=claims.PrincipalKey()
-	if err!=nil||owner!=p.name{s.writeError(w,r,errForbidden);return}
+	if err!=nil||owner!=p.name||!claims.HasScope("core.registry.use"){s.writeError(w,r,errForbidden);return}
 	acr:=s.opts.CoreProfileRequiredACR
 	if acr==""{acr=federation.DefaultRequiredACR}
 	if claims.ACR!=acr{s.profileApplyError(w,r,federation.ErrInsufficientAssurance);return}
@@ -69,7 +71,7 @@ func(s *Server)applyCoreProfile(w http.ResponseWriter,r *http.Request,p *princip
 	kind,res,rev,err:=snap.Snapshot.RootIdentity()
 	subject,subErr:=federation.SubjectKey(snap.SubjectIssuer,snap.SubjectID)
 	if err!=nil||subErr!=nil||subject!=p.name||kind!="profile"||res!=b.ResourceID||rev!=b.RevisionID||
-		snap.CoreResourceID!=res||snap.CoreRevisionID!=rev||snap.JobID!=jobs.CoreReprocessJobID(p.name,key)||snap.Snapshot.JobID!=snap.JobID||snap.Snapshot.Validate()!=nil{
+		snap.CoreResourceID!=res||snap.CoreRevisionID!=rev||snap.JobID!=jobs.CoreReprocessJobID(p.name,key)||snap.Snapshot.JobID!=snap.JobID||snap.SnapshotID!=snap.Snapshot.SnapshotID||snap.Snapshot.Validate()!=nil{
 		s.profileApplyError(w,r,federation.ErrInvalidSnapshot);return
 	}
 	// Recovered receipts do not constitute live use permission.

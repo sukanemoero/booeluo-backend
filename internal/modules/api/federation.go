@@ -418,6 +418,7 @@ func (s *Server) authorizeIntegrated(r *http.Request, level authLevel) (*princip
 		name:    key,
 		admin:   isAdmin,
 		dynamic: true,
+		scopes:  slices.Clone(vt.Scopes),
 	}
 	if level == authAdmin && !p.admin {
 		return p, errForbidden

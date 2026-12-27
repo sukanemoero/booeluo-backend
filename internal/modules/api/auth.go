@@ -18,6 +18,7 @@ type principal struct {
 	name    string
 	admin   bool
 	dynamic bool
+	scopes  []string // verified integrated token scopes; never accepted from headers
 	// session is the cookie value when the request was authenticated by a
 	// browser session (S7a), with its CSRF token and expiry.
 	session string
