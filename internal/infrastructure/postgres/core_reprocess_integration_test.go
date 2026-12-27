@@ -56,13 +56,25 @@ func TestIntegrationCoreReprocessAdmission(t *testing.T) {
     version, _ := jobs.ReprocessVersion(req.Target)
     plan, err := jobs.PlanWithBindings(version, jobs.SemanticBindings{Embedding: pr.ID})
     if err != nil { t.Fatal(err) }
-    prepared := CorePreparedReprocess{Snapshot: receipt, Plan: plan, Bindings: []federation.MaterializedBinding{{Role: "embedding", Profile: pr, Space: &space, Member: &member}}}
+    prepared := federation.PreparedReprocess{Snapshot: receipt, Plan: plan, Bindings: []federation.MaterializedBinding{{Role: "embedding", Profile: pr, Space: &space, Member: &member}}}
     assertAbsent := func() {
         t.Helper()
         if n := f.count(t, "SELECT count(*) FROM jobs WHERE id = $1", id); n != 0 { t.Fatal("partial job") }
         if n := f.count(t, "SELECT count(*) FROM provider_profiles WHERE id = $1", pr.ID); n != 0 { t.Fatal("partial profile") }
         if n := f.count(t, "SELECT count(*) FROM vector_spaces WHERE id = $1", space.ID); n != 0 { t.Fatal("partial space") }
     }
+    _, _, err = f.jobs.ReserveCoreReprocess(ctx, req, 3, 30)
+    wantErr(t, err, transfer.ErrNotApproved)
+    if _, _, err := NewTransferStore(f.pool).Approve(ctx, knowledge.Viewer{Principal: owner}, req.AssetID, "synthetic consent"); err != nil { t.Fatal(err) }
+    if _, replay, err := f.jobs.ReserveCoreReprocess(ctx, req, 3, 30); err != nil || replay { t.Fatalf("reserve: %v %v", replay, err) }
+    _, _, err = f.jobs.ReserveCoreReprocess(ctx, req, 3, 31)
+    wantErr(t, err, jobs.ErrConflict)
+    changed := req
+    changed.Target = jobs.P2VisionStep
+    _, _, err = f.jobs.ReserveCoreReprocess(ctx, changed, 3, 30)
+    wantErr(t, err, jobs.ErrConflict)
+    _, _, err = f.jobs.CreateReprocess(ctx, req)
+    wantErr(t, err, jobs.ErrConflict)
     _, _, err = f.jobs.CreateCoreReprocess(ctx, req, prepared)
     wantErr(t, err, federation.ErrSnapshotNotFound)
     assertAbsent()
@@ -70,6 +82,7 @@ func TestIntegrationCoreReprocessAdmission(t *testing.T) {
     attempt, err := ss.RecordAttemptStart(ctx, federation.RedemptionAttempt{JobID: id, CoreResourceID: 3, CoreRevisionID: 30, GrantJTI: receipt.GrantJTI, SubjectIssuer: issuer, SubjectID: subject})
     if err != nil { t.Fatal(err) }
     if err := ss.CommitSnapshot(ctx, attempt, receipt); err != nil { t.Fatal(err) }
+    if _, err := NewTransferStore(f.pool).Revoke(ctx, knowledge.Viewer{Principal: owner}, req.AssetID); err != nil { t.Fatal(err) }
     _, _, err = f.jobs.CreateCoreReprocess(ctx, req, prepared)
     wantErr(t, err, transfer.ErrNotApproved)
     assertAbsent()
@@ -97,6 +110,8 @@ func TestIntegrationCoreReprocessAdmission(t *testing.T) {
     if _, err := vs.Member(ctx, space.ID, pr.ID); err != nil { t.Fatal(err) }
     replay, created, err := f.jobs.CreateCoreReprocess(ctx, req, prepared)
     if err != nil || created || replay.ID != id { t.Fatalf("replay: %+v %v %v", replay, created, err) }
+    accepted, replayed, err := f.jobs.ReserveCoreReprocess(ctx, req, 3, 30)
+    if err != nil || !replayed || accepted.ID != id { t.Fatalf("reserve replay: %v %v", replayed, err) }
     foreign := req
     foreign.Principal = "another-user"
     _, _, err = f.jobs.CreateCoreReprocess(ctx, foreign, prepared)

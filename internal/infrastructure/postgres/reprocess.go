@@ -34,7 +34,7 @@ func (s *JobStore) createReprocess(ctx context.Context, req jobs.ReprocessReques
 		reservedID,err=prepared.validate(req)
 		if err!=nil{return out,false,err}
 		req.Bindings=jobs.BindingsOf(prepared.Plan)
-		intent=jobs.RequestHash("core-bound-reprocess.v1",string(intent[:]),prepared.Snapshot.SnapshotID)
+		intent=req.CoreIntentHash(prepared.Snapshot.CoreResourceID,prepared.Snapshot.CoreRevisionID)
 	}
 	err := WithTx(ctx, s.pool, func(tx pgx.Tx) error {
 		// Key locking is independent of the asset, including cross-asset
@@ -42,6 +42,13 @@ func (s *JobStore) createReprocess(ctx context.Context, req jobs.ReprocessReques
 		if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended('reprocess:' || $1 || ':' || $2, 0))`, req.Principal, req.Key); err != nil {
 			return err
 		}
+		// A reserved Core intent cannot be converted to a legacy request.
+		var reserved []byte
+		err := tx.QueryRow(ctx,"SELECT intent_hash FROM core_reprocess_intents WHERE job_id=$1",jobs.CoreReprocessJobID(req.Principal,req.Key)).Scan(&reserved)
+		if err!=nil&&!errors.Is(err,pgx.ErrNoRows){return err}
+		if prepared!=nil {
+			if errors.Is(err,pgx.ErrNoRows)||!bytes.Equal(reserved,intent[:]){return jobs.ErrConflict}
+		}else if err==nil{return jobs.ErrConflict}
 		j, err := scanJob(tx.QueryRow(ctx, jobSelect+" WHERE principal=$1 AND scope=$2 AND idempotency_key=$3", req.Principal, jobs.ReprocessScope, req.Key))
 		if err == nil {
 			var old []byte
@@ -57,47 +64,8 @@ func (s *JobStore) createReprocess(ctx context.Context, req jobs.ReprocessReques
 		if !errors.Is(err, jobs.ErrNotFound) {
 			return err
 		}
-		var revision int
-		var generation int64
-		var active, quarantined, deleting bool
-		var source string
-		err = tx.QueryRow(ctx, `
-			SELECT a.current_revision, a.generation, a.lifecycle='active' AND r.lifecycle='active',
-			       a.source_type,
-			       EXISTS (SELECT 1 FROM asset_integrity i WHERE i.asset_id=a.id AND (i.quarantined OR i.status<>'active')),
-			       EXISTS (SELECT 1 FROM deletion_intents d WHERE d.asset_id=a.id AND d.state='requested')
-			FROM assets a JOIN asset_revisions r ON r.asset_id=a.id AND r.revision=a.current_revision
-			WHERE a.id=$1 AND ($2::boolean OR a.owner_principal=$3)
-			FOR SHARE OF a,r`, req.AssetID, req.Admin, req.Principal).Scan(&revision,&generation,&active,&source,&quarantined,&deleting)
-		if err != nil {
-			return wrapNotFound(err, "asset")
-		}
-		if !active || deleting || revision != req.Revision || generation != req.Generation {
-			return jobs.ErrInputInvalidated
-		}
-		if quarantined {
-			return jobs.ErrQuarantined
-		}
-		if source != string(jobs.SourceStagedUpload) {
-			return jobs.ErrPlanSourceMismatch
-		}
-		state, err := lockStorageRow(ctx, tx, req.AssetID, req.Revision)
-		if err != nil {
-			return err
-		}
-		if state != "stored" {
-			return jobs.ErrInputInvalidated
-		}
-		var busy bool
-		// The aggregate job state may already be failed while a sibling
-		// still runs. Inspect actual steps rather than trusting aggregate state.
-		if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM jobs x JOIN job_steps st ON st.job_id=x.id
-			WHERE x.asset_id=$1 AND x.asset_revision=$2 AND st.state NOT IN ('succeeded','failed','canceled','superseded'))`, req.AssetID, req.Revision).Scan(&busy); err != nil {
-			return err
-		}
-		if busy {
-			return jobs.ErrContentRatingRefreshBusy
-		}
+		revision,generation,err:=lockReprocessAsset(ctx,tx,req)
+		if err!=nil{return err}
 		plan, err := jobs.PlanWithBindings(version, req.Bindings.OrDefault())
 		if err != nil {
 			return err
@@ -143,18 +111,6 @@ func (s *JobStore) createReprocess(ctx context.Context, req jobs.ReprocessReques
 				return jobs.ErrRepairIneligible
 			}
 		}
-		// Snapshot-based stages require an existing snapshot; the worker
-		// rechecks the exact input and current snapshot on result commit.
-		switch req.Target {
-		case jobs.P2EmbedSemanticStep, jobs.P2EmbedAffectiveStep, jobs.P2EmbedSubjectStep, jobs.P2EmbedEnrichedStep:
-			var present bool
-			if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM semantic_snapshots WHERE asset_id=$1 AND asset_revision=$2)`, req.AssetID, revision).Scan(&present); err != nil {
-				return err
-			}
-			if !present {
-				return jobs.ErrRepairIneligible
-			}
-		}
 		nj, err := plan.NewJob(jobs.Submission{Principal:req.Principal, Scope:jobs.ReprocessScope, IdempotencyKey:req.Key,
 			AssetID:req.AssetID, AssetRevision:revision, TraceID:req.TraceID})
 		if err != nil {
@@ -184,4 +140,62 @@ func (s *JobStore) createReprocess(ctx context.Context, req jobs.ReprocessReques
 		return jobs.Job{},false,mapErr(fmt.Errorf("reprocess admission: %w",err))
 	}
 	return out,created,nil
+}
+
+// Shared locked preflight used before redemption and again at admission.
+func lockReprocessAsset(ctx context.Context,tx pgx.Tx,req jobs.ReprocessRequest)(int,int64,error){
+	var revision int
+	var generation int64
+	var active, quarantined, deleting bool
+	var source string
+	err := tx.QueryRow(ctx, `
+		SELECT a.current_revision, a.generation, a.lifecycle='active' AND r.lifecycle='active',
+		       a.source_type,
+		       EXISTS (SELECT 1 FROM asset_integrity i WHERE i.asset_id=a.id AND (i.quarantined OR i.status<>'active')),
+		       EXISTS (SELECT 1 FROM deletion_intents d WHERE d.asset_id=a.id AND d.state='requested')
+		FROM assets a JOIN asset_revisions r ON r.asset_id=a.id AND r.revision=a.current_revision
+		WHERE a.id=$1 AND ($2::boolean OR a.owner_principal=$3)
+		FOR SHARE OF a,r`, req.AssetID, req.Admin, req.Principal).Scan(&revision,&generation,&active,&source,&quarantined,&deleting)
+	if err != nil {
+		return 0,0,wrapNotFound(err, "asset")
+	}
+	if !active || deleting || revision != req.Revision || generation != req.Generation {
+		return 0,0,jobs.ErrInputInvalidated
+	}
+	if quarantined {
+		return 0,0,jobs.ErrQuarantined
+	}
+	if source != string(jobs.SourceStagedUpload) {
+		return 0,0,jobs.ErrPlanSourceMismatch
+	}
+	state, err := lockStorageRow(ctx, tx, req.AssetID, req.Revision)
+	if err != nil {
+		return 0,0,err
+	}
+	if state != "stored" {
+		return 0,0,jobs.ErrInputInvalidated
+	}
+	var busy bool
+	// The aggregate job state may already be failed while a sibling
+	// still runs. Inspect actual steps rather than trusting aggregate state.
+	if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM jobs x JOIN job_steps st ON st.job_id=x.id
+		WHERE x.asset_id=$1 AND x.asset_revision=$2 AND st.state NOT IN ('succeeded','failed','canceled','superseded'))`, req.AssetID, req.Revision).Scan(&busy); err != nil {
+		return 0,0,err
+	}
+	if busy {
+		return 0,0,jobs.ErrContentRatingRefreshBusy
+	}
+	// Snapshot-based stages require an existing snapshot; the worker
+	// rechecks the exact input and current snapshot on result commit.
+	switch req.Target {
+	case jobs.P2EmbedSemanticStep, jobs.P2EmbedAffectiveStep, jobs.P2EmbedSubjectStep, jobs.P2EmbedEnrichedStep:
+		var present bool
+		if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM semantic_snapshots WHERE asset_id=$1 AND asset_revision=$2)`, req.AssetID, revision).Scan(&present); err != nil {
+			return 0,0,err
+		}
+		if !present {
+			return 0,0,jobs.ErrRepairIneligible
+		}
+	}
+	return revision,generation,nil
 }

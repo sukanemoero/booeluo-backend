@@ -15,6 +15,9 @@ type ProcessingStatus struct {
 	Busy bool `json:"busy"`
 	BlockedReason string `json:"blocked_reason,omitempty"`
 	HasSnapshot bool `json:"-"`
+	CoreProfileApply bool `json:"core_profile_apply,omitempty"`
+	CoreProfileTargets []string `json:"core_profile_targets,omitempty"`
+	CoreProfileReason string `json:"core_profile_reason,omitempty"`
 	Stages []ProcessingStage `json:"stages"`
 }
 

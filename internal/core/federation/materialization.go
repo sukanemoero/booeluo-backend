@@ -12,3 +12,11 @@ type MaterializedBinding struct {
 	Space *vectors.Space
 	Member *vectors.Member
 }
+
+// PreparedReprocess carries the verified receipt and server-compiled plan.
+// It is internal to admission and never deserialized from an HTTP request.
+type PreparedReprocess struct {
+	Snapshot StoredSnapshot
+	Plan jobs.Plan
+	Bindings []MaterializedBinding
+}

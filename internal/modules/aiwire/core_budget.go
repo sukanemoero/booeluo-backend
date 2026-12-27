@@ -7,6 +7,7 @@ import (
 	"fmt"
 
 	"github.com/sukanemoero/booeluo-backend/internal/core/jobs"
+	"github.com/sukanemoero/booeluo-backend/internal/core/federation"
 	"github.com/sukanemoero/booeluo-backend/internal/infrastructure/aiendpoint"
 	"github.com/sukanemoero/booeluo-backend/internal/infrastructure/budget"
 	"github.com/sukanemoero/booeluo-backend/internal/infrastructure/providers"
@@ -28,28 +29,8 @@ func BindCoreBudget(ctx context.Context, b *ResolvedBinding, policy aiendpoint.D
 	if b == nil || b.Client == nil || b.ConnectionRevision.ResourceID < 1 || deps.Ledger == nil || deps.Recorder == nil {
 		return errors.New("aiwire: Core budget authority is unavailable")
 	}
-	var connection, model map[string]any
-	if err := json.Unmarshal(b.ConnectionRevision.Settings, &connection); err != nil { return err }
-	if err := json.Unmarshal(b.ModelRevision.Settings, &model); err != nil { return err }
-	// A cumulative native ledger cannot enforce a resettable daily allowance.
-	if _, exists := connection["budget_usd_daily"]; exists {
-		return errors.New("aiwire: daily Core budget policy is not implemented; configure an operator-owned cumulative account")
-	}
-	endpoint, err := policy.Approve(b.Endpoint)
-	if err != nil { return err }
-	if !b.HasAPIKey && !endpoint.AllowsUnauthenticated() {
-		return errors.New("aiwire: provider endpoint requires an approved credential")
-	}
-	if b.HasAPIKey && !endpoint.TLS() {
-		return errors.New("aiwire: provider credential requires HTTPS")
-	}
-	free := budget.IsFree(b.ModelCode)
-	if free && (!endpoint.AllowsFreeBilling() || (b.Dialect == providers.DialectOpenRouter && !endpoint.AllowsUpstreams(b.Routing.Only))) {
-		return errors.New("aiwire: free billing is not approved for this endpoint")
-	}
-	if !free {
-		if err := validateCorePrice(b, model); err != nil { return err }
-	}
+	free,err:=validateCoreBudgetPolicy(b,policy,b.HasAPIKey)
+	if err!=nil{return err}
 	account := CoreBudgetAccount(b.ConnectionRevision.ResourceID)
 	ledger, err := deps.Ledger(account)
 	if err != nil { return err }
@@ -103,4 +84,45 @@ func validateCorePrice(b *ResolvedBinding, model map[string]any) error {
 		}
 	}
 	return nil
+}
+
+// CompileCoreApplyPlan shares the worker's actual adapter and policy checks,
+// without resolving secrets or reserving money. The ledger and live ACL
+// remain authoritative when a worker dispatches.
+func CompileCoreApplyPlan(snap federation.StoredSnapshot,target string,policy aiendpoint.DynamicPolicy)(jobs.Plan,[]CoreMaterialization,error){
+	plan,mats,err:=CompileCoreReprocessPlan(snap,target)
+	if err!=nil{return jobs.Plan{},nil,err}
+	for _,m:=range mats{
+		b,err:=resolveSnapshotBinding(snap,m.Role,nil,nil,nil,true)
+		if err!=nil{return jobs.Plan{},nil,err}
+		if b.CredentialRef!=""&&b.CredentialVersion<1{return jobs.Plan{},nil,errors.New("aiwire: credential version must be pinned")}
+		if _,err:=validateCoreBudgetPolicy(b,policy,b.CredentialRef!="");err!=nil{return jobs.Plan{},nil,err}
+	}
+	return plan,mats,nil
+}
+
+func validateCoreBudgetPolicy(b *ResolvedBinding,policy aiendpoint.DynamicPolicy,hasKey bool)(bool,error){
+	var connection, model map[string]any
+	if err := json.Unmarshal(b.ConnectionRevision.Settings, &connection); err != nil { return false, err }
+	if err := json.Unmarshal(b.ModelRevision.Settings, &model); err != nil { return false, err }
+	// A cumulative native ledger cannot enforce a resettable daily allowance.
+	if _, exists := connection["budget_usd_daily"]; exists {
+		return false, errors.New("aiwire: daily Core budget policy is not implemented; configure an operator-owned cumulative account")
+	}
+	endpoint, err := policy.Approve(b.Endpoint)
+	if err != nil { return false, err }
+	if !hasKey && !endpoint.AllowsUnauthenticated() {
+		return false, errors.New("aiwire: provider endpoint requires an approved credential")
+	}
+	if hasKey && !endpoint.TLS() {
+		return false, errors.New("aiwire: provider credential requires HTTPS")
+	}
+	free := budget.IsFree(b.ModelCode)
+	if free && (!endpoint.AllowsFreeBilling() || (b.Dialect == providers.DialectOpenRouter && !endpoint.AllowsUpstreams(b.Routing.Only))) {
+		return false, errors.New("aiwire: free billing is not approved for this endpoint")
+	}
+	if !free {
+		if err := validateCorePrice(b, model); err != nil { return false, err }
+	}
+	return free,nil
 }

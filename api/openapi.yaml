@@ -2175,6 +2175,41 @@ paths:
         '403': {$ref: '#/components/responses/Forbidden'}
         '404': {$ref: '#/components/responses/NotFound'}
         '503': {$ref: '#/components/responses/Unavailable'}
+  /v1/assets/{id}/profile-apply:
+    post:
+      tags: [jobs]
+      operationId: applyCoreProfile
+      summary: Apply an exact Core Profile revision to an owned stored asset
+      description: Integrated only. Freezes the asset revision, generation, capability and selected Profile revision under an idempotency key before redeeming a job-scoped grant. Requires independent external transfer approval and an operator-owned native budget account. No automatic fallback or credential values. An accepted replay returns the original job.
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string, format: uuid}}
+        - {name: Idempotency-Key, in: header, required: true, schema: {type: string, minLength: 1, maxLength: 128}}
+        - {name: X-Core-Delegation-Token, in: header, required: true, description: Verified separate Core-audience token injected by the trusted BFF, schema: {type: string}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [capability, expected_asset_revision, expected_generation, core_resource_id, core_revision_id]
+              properties:
+                capability: {type: string, enum: [vision, content_rating, embed_image, embed_semantic, embed_affective, embed_subject, embed_enriched]}
+                expected_asset_revision: {type: integer, minimum: 1, maximum: 2147483647}
+                expected_generation: {type: integer, minimum: 1}
+                core_resource_id: {type: integer, format: int64, minimum: 1}
+                core_revision_id: {type: integer, format: int64, minimum: 1}
+      responses:
+        '200': {description: Replayed job, content: {application/json: {schema: {$ref: '#/components/schemas/JobSummary'}}}}
+        '202': {description: Accepted durable job, content: {application/json: {schema: {$ref: '#/components/schemas/JobSummary'}}}}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {description: Conflicting intent, stale asset or Profile revision, or competing job}
+        '422': {description: Incompatible Profile or missing prerequisites or budget account}
+        '500': {$ref: '#/components/responses/Internal'}
+        '503': {$ref: '#/components/responses/Unavailable'}
   /v1/assets/{id}/reprocess:
     post:
       tags: [jobs]

@@ -2,12 +2,15 @@ package main
 
 import (
 	"fmt"
+	"context"
 	"log/slog"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/sukanemoero/booeluo-backend/internal/core/config"
 	"github.com/sukanemoero/booeluo-backend/internal/core/federation"
+	"github.com/sukanemoero/booeluo-backend/internal/core/jobs"
+	"github.com/sukanemoero/booeluo-backend/internal/modules/aiwire"
 	"github.com/sukanemoero/booeluo-backend/internal/infrastructure/coreclient"
 	"github.com/sukanemoero/booeluo-backend/internal/infrastructure/peertls"
 	"github.com/sukanemoero/booeluo-backend/internal/infrastructure/postgres"
@@ -128,6 +131,23 @@ func wireFederation(cfg *config.Config, pool *pgxpool.Pool, stores *api.Stores, 
 			return fmt.Errorf("federation execution coordinator: %w", err)
 		}
 		stores.ExecutionCoordinator = coord
+		if f.IsIntegrated() && coreClient!=nil && baoClient!=nil {
+			policy,err:=aiwire.CoreEndpointPolicy(cfg.Providers.Managed.APIAIManagementConfig)
+			if err!=nil{return err}
+			opts.CoreProfileRequiredACR=f.Delegation.RequiredACR
+			stores.CoreProfileCompiler=func(snap federation.StoredSnapshot,target string)(jobs.Plan,[]federation.MaterializedBinding,error){
+				return aiwire.CompileCoreApplyPlan(snap,target,policy)
+			}
+			stores.CoreProfileAuthorize=func(ctx context.Context,snap federation.StoredSnapshot)error{
+				revisions:=make([]int64,0,len(snap.Snapshot.Revisions))
+				for _,rev:=range snap.Snapshot.Revisions{revisions=append(revisions,rev.ID)}
+				resp,err:=coreClient.CheckExecutionAuthorization(ctx,coreclient.AuthzCheckRequest{
+					SubjectIssuer:snap.SubjectIssuer,SubjectID:snap.SubjectID,RevisionIDs:revisions,JobID:snap.JobID})
+				if err!=nil{return federation.ErrCoreUnavailable}
+				if !resp.Authorized{return federation.ErrForbidden}
+				return nil
+			}
+		}
 	}
 
 	if f.IsIntegrated() {

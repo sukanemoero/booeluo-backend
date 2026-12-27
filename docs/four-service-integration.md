@@ -175,3 +175,11 @@ agreement before enabling live end-to-end flows:
      generation, tmpfs trust/secret directory layout, and explicit proxy
      (`BACKEND_TRANSPORT_MODE=explicit_proxy` + Kuma/Envoy loopback listener)
      qualification in `booeluo` after cross-user Rootless Podman mesh testing.
+
+### Explicit Core Profile apply (initial stored-asset slice)
+
+`POST /v1/assets/{id}/profile-apply` accepts a capability, expected asset revision and generation, and positive `core_resource_id` / `core_revision_id`. The BFF supplies its separate verified Core-audience human token in `X-Core-Delegation-Token` alongside the Backend-audience authorization. No raw token is accepted in JSON. The caller must own the Backend stored asset, have active transfer consent, and satisfy the configured delegation assurance (default aal2). The operator must have provisioned the native cumulative `core-conn-<connection-resource-id>` budget account. No account is automatically created or replenished.
+
+Migration 0049 freezes the owner/key-scoped intent before grant redemption. A changed intent conflicts even if a receipt was committed but job admission failed. A verified receipt is not perpetual authorization: new admission rechecks Core's live use authority; workers recheck it and transfer/budget permits before every provider send. Profile, vector space/member, job, steps and events commit in one local transaction. Replaying accepted work returns the same job without new inference. An orphan receipt/intent is audit/recovery state, not executable work.
+
+The initial UI/API scope is targeted vision, content rating, image embedding and semantic/affective/subject/enriched embedding on already linked Backend assets. Text representations require an existing semantic snapshot. Region/compare prerequisite selection, direct Core-native asset mapping, pinned repair, multi-asset application, defaults and search/rerank are not part of this slice. Standalone behavior is preserved; integrated provider reprocess/repair cannot silently use the old global registry. No inference is sent during admission.

@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/sukanemoero/booeluo-backend/internal/core/jobs"
+	"github.com/sukanemoero/booeluo-backend/internal/core/federation"
 )
 
 type ReprocessService interface {
@@ -16,6 +17,7 @@ type ReprocessService interface {
 var recoveryRouteTable = []routeSpec{
 	{http.MethodGet, "/v1/assets/{id}/processing", authClient, false, (*Server).getProcessing},
 	{http.MethodPost, "/v1/assets/{id}/reprocess", authClient, false, (*Server).reprocessAsset},
+	{http.MethodPost, "/v1/assets/{id}/profile-apply", authClient, false, (*Server).applyCoreProfile},
 	{http.MethodPost, "/v1/jobs/{id}/steps/{step_id}/retry", authClient, false, (*Server).repairStep},
 }
 
@@ -60,6 +62,12 @@ func (s *Server) submitReprocess(w http.ResponseWriter,r *http.Request,p *princi
 	if e!=nil{s.writeError(w,r,e);return}
 	version,ok:=jobs.ReprocessVersion(req.Target)
 	if !ok{s.writeError(w,r,badRequest("unsupported_capability","the capability is not a supported repair or reprocess target"));return}
+	// Integrated provider operations must obtain a job-scoped Core receipt
+	// before admission; no legacy global binding or unpinned repair fallback.
+	if s.opts.AuthMode==federation.AuthModeIntegrated && req.Target!=jobs.ImageRelationshipsCapability {
+		s.writeError(w,r,newError(http.StatusConflict,"core_profile_required","use a selected Core Profile; pinned step repair is not yet supported"))
+		return
+	}
 	req.Principal,req.Admin,req.Key,req.TraceID=p.name,p.admin,key,requestID(r.Context())
 	// An existing key is resolved by the durable admission service before
 	// applying current configuration. It must match the original intent.

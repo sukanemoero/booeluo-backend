@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -18,18 +19,56 @@ import (
 // CorePreparedReprocess is produced by the trusted offline adapter compiler
 // after the exact job-scoped grant has been redeemed and durably persisted.
 // It is not accepted directly from a user or used as an authorization token.
-type CorePreparedReprocess struct {
-	Snapshot federation.StoredSnapshot
-	Plan jobs.Plan
-	Bindings []federation.MaterializedBinding
-}
+type CorePreparedReprocess federation.PreparedReprocess
 
 // CreateCoreReprocess preserves the stored-asset admission invariants of
 // CreateReprocess, but atomically installs the compiled immutable execution
 // identities and job. The independently committed grant receipt is retained
 // for reconciliation even if this transaction rolls back.
-func(s *JobStore)CreateCoreReprocess(ctx context.Context,req jobs.ReprocessRequest,prepared CorePreparedReprocess)(jobs.Job,bool,error){
-	return s.createReprocess(ctx,req,&prepared)
+func(s *JobStore)CreateCoreReprocess(ctx context.Context,req jobs.ReprocessRequest,prepared federation.PreparedReprocess)(jobs.Job,bool,error){
+	p:=CorePreparedReprocess(prepared)
+	return s.createReprocess(ctx,req,&p)
+}
+
+// ReserveCoreReprocess freezes the intent before any remote delegation.
+// It creates no executable job. On replay, an accepted job is returned
+// without rechecking current asset or provider availability.
+func(s *JobStore)ReserveCoreReprocess(ctx context.Context,req jobs.ReprocessRequest,resourceID,revisionID int64)(jobs.Job,bool,error){
+	var out jobs.Job
+	var replay bool
+	if err:=req.ValidateCoreIntent(resourceID,revisionID);err!=nil{return out,false,err}
+	id:=jobs.CoreReprocessJobID(req.Principal,req.Key)
+	intent:=req.CoreIntentHash(resourceID,revisionID)
+	err:=WithTx(ctx,s.pool,func(tx pgx.Tx)error{
+		if _,err:=tx.Exec(ctx,`SELECT pg_advisory_xact_lock(hashtextextended('reprocess:' || $1 || ':' || $2, 0))`,req.Principal,req.Key);err!=nil{return err}
+		var old []byte
+		err:=tx.QueryRow(ctx,"SELECT intent_hash FROM core_reprocess_intents WHERE job_id=$1",id).Scan(&old)
+		if err!=nil&&!errors.Is(err,pgx.ErrNoRows){return err}
+		if err==nil&&!bytes.Equal(old,intent[:]){return jobs.ErrConflict}
+		job,jerr:=scanJob(tx.QueryRow(ctx,jobSelect+" WHERE principal=$1 AND scope=$2 AND idempotency_key=$3",req.Principal,jobs.ReprocessScope,req.Key))
+		if jerr==nil{
+			if len(old)==0||job.ID!=id{return jobs.ErrConflict}
+			out,replay=job,true
+			return nil
+		}
+		if !errors.Is(jerr,jobs.ErrNotFound){return jerr}
+		if _,_,err:=lockReprocessAsset(ctx,tx,req);err!=nil{return err}
+		if err:=requireCoreTransfer(ctx,tx,req.AssetID);err!=nil{return err}
+		if len(old)>0{return nil}
+		_,err=tx.Exec(ctx,`INSERT INTO core_reprocess_intents(job_id,intent_hash,core_resource_id,core_revision_id)
+			VALUES($1,$2,$3,$4)`,id,intent[:],resourceID,revisionID)
+		return err
+	})
+	if err!=nil{return jobs.Job{},false,mapErr(fmt.Errorf("reserve Core profile apply: %w",err))}
+	return out,replay,nil
+}
+
+func requireCoreTransfer(ctx context.Context,tx pgx.Tx,assetID string)error{
+	var approved bool
+	if err:=tx.QueryRow(ctx,`SELECT EXISTS(SELECT 1 FROM asset_transfer_approvals
+		WHERE asset_id=$1 AND scope='external_model' AND revoked_at IS NULL)`,assetID).Scan(&approved);err!=nil{return err}
+	if !approved{return transfer.ErrNotApproved}
+	return nil
 }
 
 func(p CorePreparedReprocess)validate(req jobs.ReprocessRequest)(string,error){
@@ -38,7 +77,7 @@ func(p CorePreparedReprocess)validate(req jobs.ReprocessRequest)(string,error){
 	if err!=nil||owner!=req.Principal{return "",jobs.ErrNotFound}
 	// Direct reprocess only. Repair must preserve the source job's pin
 	// and is a separate admission contract, not a new profile selection.
-	if req.SourceJobID!=""||req.SourceStepID!=""||req.Admin{return "",jobs.ErrInvalidArgument}
+	if err:=req.ValidateCoreIntent(s.CoreResourceID,s.CoreRevisionID);err!=nil{return "",err}
 	id:=jobs.CoreReprocessJobID(req.Principal,req.Key)
 	if s.JobID!=id||s.Snapshot.JobID!=id||s.SnapshotID!=s.Snapshot.SnapshotID||s.Snapshot.Validate()!=nil{return "",federation.ErrInvalidSnapshot}
 	kind,resource,revision,err:=s.Snapshot.RootIdentity()
@@ -72,9 +111,7 @@ func(p CorePreparedReprocess)materialize(ctx context.Context,tx pgx.Tx,req jobs.
 	if len(required)==0||len(required)!=len(p.Bindings){return jobs.ErrInvalidArgument}
 	// Transfer consent is independent of registry use permission. Neither
 	// the grant nor the model selection may manufacture it.
-	if err:=tx.QueryRow(ctx,`SELECT EXISTS(SELECT 1 FROM asset_transfer_approvals
-		WHERE asset_id=$1 AND scope='external_model' AND revoked_at IS NULL)`,req.AssetID).Scan(&same);err!=nil{return err}
-	if !same{return transfer.ErrNotApproved}
+	if err:=requireCoreTransfer(ctx,tx,req.AssetID);err!=nil{return err}
 	// Stable insertion order avoids concurrent deadlocks for shared pins.
 	bindings:=slices.Clone(p.Bindings)
 	slices.SortFunc(bindings,func(a,b federation.MaterializedBinding)int{return strings.Compare(a.Profile.ID,b.Profile.ID)})

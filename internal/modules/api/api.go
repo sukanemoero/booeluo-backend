@@ -173,6 +173,10 @@ type Stores struct {
 	// execution-snapshot redemption, 409 non-receipt reconciliation, and
 	// OpenBao credential resolution when federation is enabled.
 	ExecutionCoordinator ExecutionCoordinator
+	// CoreProfileCompiler is offline; CoreProfileAuthorize is the live
+	// authority check. Both must be configured to admit profile apply.
+	CoreProfileCompiler func(federation.StoredSnapshot,string)(jobs.Plan,[]federation.MaterializedBinding,error)
+	CoreProfileAuthorize func(context.Context,federation.StoredSnapshot)error
 	// CoreMedia forwards Core v1.2 media ingestion / original read / additive
 	// tag writeback when Core v1.2 federation mode is enabled.
 	CoreMedia CoreMediaClient
@@ -236,6 +240,7 @@ type Options struct {
 	AuthMode          federation.AuthMode
 	TokenVerifier     federation.TokenVerifier
 	CoreTokenVerifier federation.TokenVerifier
+	CoreProfileRequiredACR string
 	AdminScopes       []string
 	PeerReadiness PeerReadinessProbes
 	Principals    []PrincipalConfig

@@ -7,6 +7,8 @@ import (
 	"net/http"
 
 	"github.com/sukanemoero/booeluo-backend/internal/core/jobs"
+	"github.com/sukanemoero/booeluo-backend/internal/core/federation"
+	"github.com/sukanemoero/booeluo-backend/internal/core/transfer"
 	"github.com/sukanemoero/booeluo-backend/internal/core/knowledge"
 	"github.com/sukanemoero/booeluo-backend/internal/core/views"
 )
@@ -49,6 +51,10 @@ func(s *Server) getProcessing(w http.ResponseWriter,r *http.Request,p *principal
 				a.Allowed=a.Reason==""
 			}
 		}
+		if s.opts.AuthMode==federation.AuthModeIntegrated && target!=jobs.ImageRelationshipsCapability {
+			a.Allowed=false
+			a.Reason="select a Core Profile for new provider work; pinned repair is pending"
+		}
 		st.Reprocess=a
 		st.Retry=a
 		if st.Retry.Allowed{
@@ -59,6 +65,34 @@ func(s *Server) getProcessing(w http.ResponseWriter,r *http.Request,p *principal
 				st.Retry.Allowed=false;st.Retry.Reason="source plan is unavailable"
 			}else if pinned,err:=jobs.PlanWithBindings(version,jobs.BindingsOf(old));err!=nil||(s.opts.ManagedPlan==nil&&!maps.Equal(jobs.ProfileBindings(pinned.Steps),jobs.ProfileBindings(plan.Steps))){
 				st.Retry.Allowed=false;st.Retry.Reason="pinned source profile differs from current configuration"
+			}
+		}
+	}
+	// Apply eligibility is independent of the legacy global plan catalog.
+	if s.coreProfileApplyEnabled(){
+		d.CoreProfileApply=true
+		d.CoreProfileReason=d.BlockedReason
+		// Do not offer cross-owner admin bypass or auto-grant transfer consent.
+		ownerStatus,err:=reader.Processing(r.Context(),knowledge.Viewer{Principal:p.name},id)
+		if errors.Is(err,jobs.ErrNotFound){d.CoreProfileReason="only the asset owner may apply a Core Profile"}
+		if err!=nil&&!errors.Is(err,jobs.ErrNotFound){s.storeError(w,r,"profile apply owner scope",err);return}
+		if d.CoreProfileReason==""{
+			checker,ok:=s.st.Transfers.(transfer.Checker)
+			if !ok{d.CoreProfileReason="transfer authority unavailable"}else{
+				approved,err:=checker.ExternalTransferApproved(r.Context(),id)
+				if err!=nil{s.storeError(w,r,"profile apply transfer approval",err);return}
+				if !approved{d.CoreProfileReason="external transfer approval required"}
+			}
+		}
+		if d.CoreProfileReason==""{
+			for _,stage:=range d.Stages{
+				target:=stage.Capability
+				if !jobs.CoreProfileTarget(target){continue}
+				switch target{
+				case jobs.P2EmbedSemanticStep,jobs.P2EmbedAffectiveStep,jobs.P2EmbedSubjectStep,jobs.P2EmbedEnrichedStep:
+					if !ownerStatus.HasSnapshot{continue}
+				}
+				d.CoreProfileTargets=append(d.CoreProfileTargets,target)
 			}
 		}
 	}

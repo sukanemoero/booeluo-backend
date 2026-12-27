@@ -42,3 +42,30 @@ func CoreReprocessJobID(principal,key string) string {
 	h[8]=(h[8]&0x3f)|0x80
 	return fmt.Sprintf("%x-%x-%x-%x-%x",h[0:4],h[4:6],h[6:8],h[8:10],h[10:16])
 }
+
+// CoreProfileTarget is the initial reviewed provider-backed apply surface.
+// Region branches and comparison selection need additional prerequisite
+// and candidate-space wiring before being exposed through this contract.
+func CoreProfileTarget(target string) bool {
+	switch target {
+	case P2VisionStep, P2ContentRatingStep, P2EmbedImageStep, P2EmbedSemanticStep,
+		P2EmbedAffectiveStep, P2EmbedSubjectStep, P2EmbedEnrichedStep:
+		return true
+	}
+	return false
+}
+
+func (r ReprocessRequest) CoreIntentHash(resourceID, revisionID int64) [32]byte {
+	h := r.IntentHash()
+	return RequestHash("core-profile-apply.v1", string(h[:]), strconv.FormatInt(resourceID, 10), strconv.FormatInt(revisionID, 10))
+}
+
+func (r ReprocessRequest) ValidateCoreIntent(resourceID, revisionID int64) error {
+	if !CoreProfileTarget(r.Target) || !ValidTraceID(r.AssetID) || r.Revision < 1 || r.Generation < 1 ||
+		!identityRe.MatchString(r.Principal) || !identityRe.MatchString(r.Key) ||
+		(r.TraceID != "" && !ValidTraceID(r.TraceID)) || r.Admin || r.SourceJobID != "" || r.SourceStepID != "" ||
+		resourceID < 1 || revisionID < 1 {
+		return ErrInvalidArgument
+	}
+	return nil
+}
