@@ -30,6 +30,9 @@ func NewAssetStore(pool *pgxpool.Pool) *AssetStore { return &AssetStore{pool: po
 // jobs.ErrInputInvalidated: the asset is not usable and re-registering does
 // not revive it.
 func (s *AssetStore) Register(ctx context.Context, c jobs.AssetContent) (asset jobs.Asset, created bool, err error) {
+	if c.SourceType == jobs.SourceCoreNative {
+		return jobs.Asset{}, false, jobs.ErrInvalidArgument // only the verified Core link store may register it
+	}
 	if err := c.Validate(); err != nil {
 		return jobs.Asset{}, false, err
 	}

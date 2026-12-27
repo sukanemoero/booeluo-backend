@@ -180,6 +180,13 @@ type Stores struct {
 	// CoreMedia forwards Core v1.2 media ingestion / original read / additive
 	// tag writeback when Core v1.2 federation mode is enabled.
 	CoreMedia CoreMediaClient
+	// NativeMediaSource is a human-scoped, metadata-only Core read.
+	NativeMediaSource interface {
+		ReadNativeMediaSource(context.Context, int64, secrets.Secret) (federation.NativeMediaSource, error)
+	}
+	NativeMediaLinks interface {
+		ResolveNativeMedia(context.Context, string, federation.NativeMediaSource, bool) (federation.NativeMediaLink, bool, error)
+	}
 	// OpenBaoCredentials handles write-only credential/TLS upload, metadata
 	// lookup, and version destroy against OpenBao KV v2.
 	OpenBaoCredentials OpenBaoCredentialBroker

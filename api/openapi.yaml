@@ -235,6 +235,40 @@ paths:
           description: Authentication required
         '403':
           description: Admin authorization required
+  /v1/core/posts/{post_id}/asset-link:
+    get:
+      tags: [jobs]
+      operationId: getNativeMediaLink
+      summary: Resolve an owned Core native post's existing Backend asset link
+      description: Read-only. Revalidates the immutable source descriptor through Core using the separate human-audience token. Returns 404 if the source is unavailable or no link exists. Linking does not authorize processing.
+      parameters:
+        - {name: post_id, in: path, required: true, schema: {type: integer, format: int64, minimum: 1}}
+        - {name: X-Core-Delegation-Token, in: header, required: true, schema: {type: string}}
+      responses:
+        '200': {description: Verified link; analysis_ready is false until the native worker contract is enabled}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/Conflict'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+    post:
+      tags: [jobs]
+      operationId: linkNativeMedia
+      summary: Register one Backend asset identity for an owned Core native post
+      description: Idempotent by the immutable native post and ingestion identity. No request body, no original upload, no job, no automatic transfer approval. Changed source identity is a conflict; another subject cannot claim the mapping.
+      parameters:
+        - {name: post_id, in: path, required: true, schema: {type: integer, format: int64, minimum: 1}}
+        - {name: X-Core-Delegation-Token, in: header, required: true, schema: {type: string}}
+      responses:
+        '200': {description: Existing exact link}
+        '201': {description: Newly registered link, not a job acceptance}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/Conflict'}
+        '503': {$ref: '#/components/responses/Unavailable'}
   /v1/core/ingestions:
     post:
       tags: [uploads]

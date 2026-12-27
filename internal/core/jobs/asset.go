@@ -25,11 +25,15 @@ const (
 	// is verified and the retention policy allows release (never released
 	// because a job failed, was canceled or is uncertain).
 	SourceStagedUpload SourceType = "staged_upload"
+	// SourceCoreNative is an immutable reference to Core-owned media. Its
+	// storage reference is a logical identifier, never a local file path.
+	// No existing plan accepts it until the authorized worker reader exists.
+	SourceCoreNative SourceType = "core_native"
 )
 
 // Valid reports whether t is known.
 func (t SourceType) Valid() bool {
-	return t == SourceFixture || t == SourceStagedMock || t == SourceStagedUpload
+	return t == SourceFixture || t == SourceStagedMock || t == SourceStagedUpload || t == SourceCoreNative
 }
 
 // Staged reports whether t is an input held in Processing staging storage.

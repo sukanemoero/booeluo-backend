@@ -109,6 +109,10 @@ func wireFederation(cfg *config.Config, pool *pgxpool.Pool, stores *api.Stores, 
 		}
 		coreClient = core
 		stores.CoreMedia = core
+		if f.IsIntegrated() && pool != nil {
+			stores.NativeMediaSource = core
+			stores.NativeMediaLinks = postgres.NewNativeMediaLinkStore(pool)
+		}
 		opts.PeerReadiness.Core = core.Readiness
 	}
 
