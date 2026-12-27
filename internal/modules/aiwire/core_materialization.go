@@ -147,7 +147,9 @@ func CompileCoreBinding(snap federation.StoredSnapshot, role string) (CoreMateri
 	if b.Profile.Capability != jobs.CapabilityEmbedding { return out, nil }
 	// Every distinct immutable execution identity gets its own space. Never
 	// adopt a configured legacy space merely because dimensions match.
-	id := "space-" + b.Profile.ID
+	// The vector namespace is separate from the provider-profile namespace.
+	// Reuse the complete hashed ID within the existing 64-character bound.
+	id := b.Profile.ID
 	if role == jobs.BindingEmbedding {
 		if !b.Client.Connection().Supports(providers.CapEmbeddingImage) {
 			return CoreMaterialization{}, errors.New("aiwire: visual embedding requires image capability")
