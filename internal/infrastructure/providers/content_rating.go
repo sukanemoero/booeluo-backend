@@ -44,10 +44,14 @@ func independentRatingSchema() map[string]any {
 }
 
 func (r *ContentRating) Params() map[string]any {
-	return map[string]any{"prompt_id": r.ContractVersion(), "max_tokens": r.cfg.MaxTokens,
+	p := map[string]any{"prompt_id": r.ContractVersion(), "max_tokens": r.cfg.MaxTokens,
 		"temperature": r.cfg.Temperature, "reasoning_effort": r.cfg.ReasoningEffort,
 		"max_long_side": r.cfg.MaxLongSide, "max_image_bytes": r.cfg.MaxImageBytes,
 		"routing_only": r.cfg.Routing.Only, "categories": contentrating.Categories()}
+	if r.cfg.TopP != nil {
+		p["top_p"] = *r.cfg.TopP
+	}
+	return p
 }
 
 func (r *ContentRating) Estimate(w, h int) string {

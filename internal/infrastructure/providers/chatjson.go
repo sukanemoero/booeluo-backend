@@ -25,6 +25,7 @@ type ChatJSONConfig struct {
 	// 16..MaxCompareTokens).
 	MaxTokens   int     `yaml:"max_tokens"`
 	Temperature float64 `yaml:"temperature"`
+	TopP        *float64 `yaml:"top_p,omitempty"`
 	// ReasoningEffort is sent by the openrouter dialect (default "none").
 	ReasoningEffort string `yaml:"reasoning_effort"`
 	MaxLongSide     int    `yaml:"max_long_side"`
@@ -61,6 +62,9 @@ func (c ChatJSONConfig) validate(cl *Client, what string) error {
 	}
 	if c.MaxTokens < 16 || c.MaxTokens > limit {
 		return fmt.Errorf("%s: max_tokens must be 16..%d", what, limit)
+	}
+	if c.TopP != nil && !(*c.TopP > 0 && *c.TopP <= 1) {
+		return fmt.Errorf("%s: top_p must be greater than 0 and at most 1", what)
 	}
 	if c.Temperature < 0 || c.Temperature > 1 {
 		return fmt.Errorf("%s: temperature must be 0..1", what)
@@ -107,6 +111,9 @@ func (c ChatJSONConfig) body(cl *Client, r chatJSONRequest) map[string]any {
 		"max_tokens":  c.MaxTokens,
 		"temperature": c.Temperature,
 		"stream":      false,
+	}
+	if c.TopP != nil {
+		b["top_p"] = *c.TopP
 	}
 	if cl.conn.Dialect == DialectOpenRouter {
 		b["reasoning"] = map[string]any{"effort": c.ReasoningEffort}

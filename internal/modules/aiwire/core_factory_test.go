@@ -20,10 +20,12 @@ import (
 	"testing"
 	"time"
 
+	"github.com/sukanemoero/booeluo-backend/internal/core/contentrating"
 	"github.com/sukanemoero/booeluo-backend/internal/core/federation"
 	"github.com/sukanemoero/booeluo-backend/internal/core/jobs"
 	"github.com/sukanemoero/booeluo-backend/internal/core/secrets"
 	"github.com/sukanemoero/booeluo-backend/internal/infrastructure/aiendpoint"
+	"github.com/sukanemoero/booeluo-backend/internal/infrastructure/providers"
 	"github.com/sukanemoero/booeluo-backend/internal/modules/execution"
 	"github.com/sukanemoero/booeluo-backend/internal/runtime/worker"
 )
@@ -330,5 +332,113 @@ func TestCoreFactoryResolveMTLSAndParamPrecedenceAndFailClosed(t *testing.T) {
 	}
 	if hits.Load() != 1 {
 		t.Fatalf("expected 1 hit, got %d", hits.Load())
+	}
+}
+
+func TestCoreSnapshotAdapterRoutingAndParameters(t *testing.T) {
+	connID := int64(1)
+	modelID := int64(2)
+	temp, topP, maxTokens := 0.2, 0.85, 512
+	snap := federation.StoredSnapshot{
+		CoreResourceID: 9,
+		Snapshot: federation.ExecutionSnapshot{
+			Revisions: []federation.RegistryRevision{
+				{ID: connID, ResourceID: 1, Kind: "connection", Settings: json.RawMessage(`{"protocol":"https-json","endpoint":"https://openrouter.example.invalid/api/v1","provider":"openrouter","dialect":"openai_v1","capabilities":["vision","embeddings","rerank"],"routing":{"only":["venice/fp8","google-ai-studio","nvidia"],"data_collection":"deny","require_parameters":true},"zero_data_retention":true}`)},
+				{ID: modelID, ResourceID: 2, Kind: "model", DependencyID: &connID, Settings: json.RawMessage(`{"model_code":"qwen/demo:free","capabilities":["vision"],"modalities":["text","image"],"routing":{"only":["venice/fp8"]},"max_output_tokens":65536,"context_window":500000,"content_rating_contract":"v2","default_params":{"temperature":0.9}}`)},
+			},
+			EffectiveBindings: []federation.EffectiveBinding{{Role: "vision", ModelRevisionID: modelID, EffectiveParameters: federation.Parameters{Temperature: &temp, TopP: &topP, MaxOutputTokens: &maxTokens}}},
+		},
+	}
+	b, err := ResolveSnapshotBinding(snap, "vision", nil, &http.Client{}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !b.Client.Connection().Supports(providers.CapVision) || b.Client.Connection().Supports(providers.CapEmbeddingText) {
+		t.Fatal("model capability ceiling not enforced")
+	}
+	adapter, cfg, err := BuildCoreVisionAdapter(b)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.Temperature != temp || cfg.TopP == nil || *cfg.TopP != topP || cfg.MaxTokens != maxTokens || cfg.ProviderMaxTokens != 65536 {
+		t.Fatalf("effective generation parameters not wired: %+v", cfg)
+	}
+	route := adapter.Plan(256, 256)["provider"].(map[string]any)
+	if route["allow_fallbacks"] != false || route["zdr"] != true || route["require_parameters"] != true || route["data_collection"] != "deny" {
+		t.Fatalf("effective privacy routing not wired: %v", route)
+	}
+	if only := route["only"].([]string); len(only) != 1 || only[0] != "venice/fp8" {
+		t.Fatalf("model route not pinned: %v", only)
+	}
+	if adapter.Params()["top_p"] != topP {
+		t.Fatal("top_p missing from effective adapter parameters")
+	}
+	rating, _, err := BuildCoreContentRatingAdapter(b)
+	if err != nil || rating.ContractVersion() != contentrating.ContractVersionV2 {
+		t.Fatalf("content rating contract not applied: %v", err)
+	}
+	if _, _, err := BuildCoreRegionsAdapter(b); err != nil {
+		t.Fatalf("regions adapter must have a valid detector id: %v", err)
+	}
+	if _, _, err := BuildCoreCompareAdapter(b); err != nil {
+		t.Fatal(err)
+	}
+	for _, bad := range []string{
+		`{"model_code":"demo","routing":{"only":["unapproved"]}}`,
+		`{"model_code":"demo","routing":{"zdr":false}}`,
+		`{"model_code":"demo","routing":{"require_parameters":false}}`,
+		`{"model_code":"demo","routing":{"allow_fallbacks":true}}`,
+	} {
+		snap.Snapshot.Revisions[1].Settings = json.RawMessage(bad)
+		if _, err := ResolveSnapshotBinding(snap, "vision", nil, &http.Client{}, nil); err == nil {
+			t.Fatalf("accepted invalid routing: %s", bad)
+		}
+	}
+	snap.Snapshot.Revisions[0].Settings = json.RawMessage(`{"endpoint":"https://local.example.invalid","provider":"ollama","dialect":"ollama_native"}`)
+	snap.Snapshot.Revisions[1].Settings = json.RawMessage(`{"model_code":"qwen:8b"}`)
+	if _, err := ResolveSnapshotBinding(snap, "vision", nil, &http.Client{}, nil); err == nil {
+		t.Fatal("native dialect was silently treated as OpenAI")
+	}
+}
+
+func TestCoreCapabilityTranslationAndRerank(t *testing.T) {
+	connID := int64(1)
+	modelID := int64(2)
+	snap := federation.StoredSnapshot{
+		CoreResourceID: 1,
+		Snapshot: federation.ExecutionSnapshot{
+			Revisions: []federation.RegistryRevision{
+				{ID: connID, ResourceID: 1, Kind: "connection", Settings: json.RawMessage(`{"endpoint":"https://openrouter.example.invalid/api/v1","provider":"openrouter","capabilities":["embeddings","rerank"]}`)},
+				{ID: modelID, ResourceID: 2, Kind: "model", DependencyID: &connID, Settings: json.RawMessage(`{"model_code":"nvidia/demo:free","capabilities":["rerank"],"modalities":["text"],"routing":{"only":["nvidia"]}}`)},
+			},
+			EffectiveBindings: []federation.EffectiveBinding{{Role: "rerank", ModelRevisionID: modelID}},
+		},
+	}
+	b, err := ResolveSnapshotBinding(snap, "rerank", nil, &http.Client{}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := BuildCoreRerankAdapter(b); err != nil {
+		t.Fatal(err)
+	}
+	if b.Client.Connection().Supports(providers.CapVision) || !b.Client.Connection().Supports(providers.CapRerankText) {
+		t.Fatal("incorrect rerank capability mapping")
+	}
+	snap.Snapshot.EffectiveBindings[0].Role = "embedding"
+	snap.Snapshot.Revisions[1].Settings = json.RawMessage(`{"model_code":"google/demo","capabilities":["embeddings"],"modalities":["text","image"],"embedding_dimensions":1536,"routing":{"only":["google-ai-studio"]},"pricing":{"input_per_1m_usd":0.2,"image_per_1m_usd":0.45}}`)
+	b, err = ResolveSnapshotBinding(snap, "embedding", nil, &http.Client{}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !b.Client.Connection().Supports(providers.CapEmbeddingMixed) || b.Prices.ImagePerM != "0.45" {
+		t.Fatal("multimodal embedding capability or price lost")
+	}
+	if _, _, err := BuildCoreEmbeddingAdapter(b, b.EmbeddingDimensions); err != nil {
+		t.Fatal(err)
+	}
+	snap.Snapshot.Revisions[1].Settings = json.RawMessage(`{"model_code":"demo","capabilities":["embeddings"],"modalities":["text"],"routing":{"only":["google-ai-studio"]}}`)
+	b, err = ResolveSnapshotBinding(snap, "embedding", nil, &http.Client{}, nil)
+	if err != nil || b.Client.Connection().Supports(providers.CapEmbeddingImage) {
+		t.Fatalf("text-only embedding must not permit image dispatch: %v", err)
 	}
 }

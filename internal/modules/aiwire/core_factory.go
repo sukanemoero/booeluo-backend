@@ -29,6 +29,11 @@ type ResolvedBinding struct {
 	Dialect             providers.Dialect
 	ModelCode           string
 	MaxOutputTokens     int
+	ModelMaxOutputTokens int
+	ModelContextWindow  int
+	Temperature         float64
+	TopP                *float64
+	ContentRatingContract string
 	EmbeddingDimensions int
 	Capabilities        []string
 	EffectiveParameters map[string]any
@@ -106,9 +111,22 @@ func ResolveSnapshotBinding(
 		return nil, errors.New("aiwire: model_code is empty")
 	}
 
+	if d, exists := connSettings["dialect"]; exists && d != "openai_v1" {
+		return nil, errors.New("aiwire: selected API dialect has no snapshot adapter")
+	}
+	if a, exists := connSettings["auth"]; exists && a != "bearer" {
+		return nil, errors.New("aiwire: selected authentication has no snapshot adapter")
+	}
+	if connSettings["enabled"] == false {
+		return nil, errors.New("aiwire: connection is disabled")
+	}
 	dialect := providers.DialectOpenAICompatible
-	if p, ok := connSettings["provider"].(string); ok && p == "openrouter" {
+	if connSettings["provider"] == "openrouter" {
 		dialect = providers.DialectOpenRouter
+	}
+	routing, err := resolveCoreRouting(connSettings, modelSettings, dialect)
+	if err != nil {
+		return nil, err
 	}
 	credRef, _ := connSettings["credential_ref"].(string)
 	credVer := connRev.CredentialVersion
@@ -144,7 +162,13 @@ func ResolveSnapshotBinding(
 	if ep.MaxOutputTokens != nil && *ep.MaxOutputTokens > 0 {
 		effParams["max_output_tokens"] = *ep.MaxOutputTokens
 	}
-	maxTokens := 1024
+	maxTokens := providers.MaxVisionTokens
+	switch role {
+	case "content_rating", "regions":
+		maxTokens = 512
+	case "compare":
+		maxTokens = providers.MaxCompareTokens
+	}
 	switch v := effParams["max_output_tokens"].(type) {
 	case int:
 		if v > 0 {
@@ -156,29 +180,30 @@ func ResolveSnapshotBinding(
 		}
 	}
 
-	var caps []providers.Capability
-	if rawCaps, ok := connSettings["capabilities"].([]any); ok {
-		for _, rc := range rawCaps {
-			if s, ok := rc.(string); ok {
-				caps = append(caps, providers.Capability(s))
-			}
-		}
+	modelLimit, _ := modelSettings["max_output_tokens"].(float64)
+	contextWindow, _ := modelSettings["context_window"].(float64)
+	if modelLimit > 0 && maxTokens > int(modelLimit) {
+		return nil, errors.New("aiwire: effective output tokens exceed model limit")
 	}
-	if len(caps) == 0 {
-		caps = []providers.Capability{
-			providers.CapVision,
-			providers.CapEmbeddingText,
-			providers.CapEmbeddingImage,
-			providers.CapEmbeddingMixed,
-			providers.CapRerankText,
-		}
+	if contextWindow > 0 && maxTokens > int(contextWindow) && role != "embedding" && role != "rerank" {
+		return nil, errors.New("aiwire: effective output tokens exceed context window")
 	}
+	temperature, _ := effParams["temperature"].(float64)
+	var topP *float64
+	if value, ok := effParams["top_p"].(float64); ok {
+		topP = &value
+	}
+	caps := coreRequestCapabilities(connSettings, modelSettings)
 	connName := fmt.Sprintf("core-conn-%d", connRev.ResourceID)
 	conn := providers.Connection{
 		Name:         connName,
 		Dialect:      dialect,
 		BaseURL:      endpoint,
 		Capabilities: caps,
+		AllowLoopbackHTTP: connSettings["protocol"] == "http-json" && credRef == "" && key.Empty(),
+	}
+	if limit, ok := connSettings["max_request_bytes"].(float64); ok && limit >= 1024 && limit <= 16777216 {
+		conn.MaxRequestBytes = int64(limit)
 	}
 	cl, err := providers.NewGatedCoreClient(conn, key, httpClient)
 	if err != nil {
@@ -202,6 +227,9 @@ func ResolveSnapshotBinding(
 		if out, ok := pm["output_per_1m_usd"].(float64); ok && out >= 0 {
 			prices.CompletionPerM = strconv.FormatFloat(out, 'f', -1, 64)
 		}
+		if image, ok := pm["image_per_1m_usd"].(float64); ok && image >= 0 {
+			prices.ImagePerM = strconv.FormatFloat(image, 'f', -1, 64)
+		}
 		if prov, ok := pm["provenance"].(string); ok {
 			prices.Snapshot = prov
 		}
@@ -220,6 +248,7 @@ func ResolveSnapshotBinding(
 		embeddingDims = int(ed)
 	}
 
+	contract, _ := modelSettings["content_rating_contract"].(string)
 	_ = log
 	return &ResolvedBinding{
 		Role:                role,
@@ -229,6 +258,11 @@ func ResolveSnapshotBinding(
 		Dialect:             dialect,
 		ModelCode:           modelCode,
 		MaxOutputTokens:     maxTokens,
+		ModelMaxOutputTokens: int(modelLimit),
+		ModelContextWindow: int(contextWindow),
+		Temperature: temperature,
+		TopP: topP,
+		ContentRatingContract: contract,
 		EmbeddingDimensions: embeddingDims,
 		Capabilities:        modelCaps,
 		EffectiveParameters: effParams,
@@ -241,6 +275,7 @@ func ResolveSnapshotBinding(
 			Dialect:    string(dialect),
 			Billing:    budget.BillingEstimated,
 		},
+		Routing: routing,
 		Prices: prices,
 	}, nil
 }
@@ -252,10 +287,14 @@ func BuildCoreVisionAdapter(b *ResolvedBinding) (*providers.Vision, providers.Vi
 		return nil, providers.VisionConfig{}, errors.New("aiwire: resolved binding is required")
 	}
 	cfg := providers.VisionConfig{
-		Model:     b.ModelCode,
+		Model: b.ModelCode,
 		MaxTokens: b.MaxOutputTokens,
-		Routing:   b.Routing,
-		Prices:    b.Prices,
+		ProviderMaxTokens: b.ModelMaxOutputTokens,
+		ProviderContextTokens: b.ModelContextWindow,
+		Temperature: b.Temperature,
+		TopP: b.TopP,
+		Routing: b.Routing,
+		Prices: b.Prices,
 	}
 	adapter, err := providers.NewVision(b.Client, cfg)
 	if err != nil {
@@ -270,13 +309,8 @@ func BuildCoreContentRatingAdapter(b *ResolvedBinding) (*providers.ContentRating
 	if b == nil || b.Client == nil {
 		return nil, providers.ChatJSONConfig{}, errors.New("aiwire: resolved binding is required")
 	}
-	cfg := providers.ChatJSONConfig{
-		Model:     b.ModelCode,
-		MaxTokens: b.MaxOutputTokens,
-		Routing:   b.Routing,
-		Prices:    b.Prices,
-	}
-	adapter, err := providers.NewContentRating(b.Client, cfg)
+	cfg := coreChatConfig(b)
+	adapter, err := providers.NewContentRatingWithContract(b.Client, cfg, b.ContentRatingContract)
 	if err != nil {
 		return nil, providers.ChatJSONConfig{}, err
 	}
@@ -290,10 +324,9 @@ func BuildCoreRegionsAdapter(b *ResolvedBinding) (*providers.VLMDetector, provid
 		return nil, providers.VLMDetectorConfig{}, errors.New("aiwire: resolved binding is required")
 	}
 	cfg := providers.VLMDetectorConfig{
-		Model:     b.ModelCode,
-		MaxTokens: b.MaxOutputTokens,
-		Routing:   b.Routing,
-		Prices:    b.Prices,
+		ChatJSONConfig: coreChatConfig(b),
+		ID: b.Profile.ID,
+		MaxRegions: 8,
 	}
 	adapter, err := providers.NewVLMDetector(b.Client, cfg)
 	if err != nil {
@@ -308,12 +341,7 @@ func BuildCoreCompareAdapter(b *ResolvedBinding) (*providers.Compare, providers.
 	if b == nil || b.Client == nil {
 		return nil, providers.CompareConfig{}, errors.New("aiwire: resolved binding is required")
 	}
-	cfg := providers.CompareConfig{
-		Model:     b.ModelCode,
-		MaxTokens: b.MaxOutputTokens,
-		Routing:   b.Routing,
-		Prices:    b.Prices,
-	}
+	cfg := providers.CompareConfig{ChatJSONConfig: coreChatConfig(b)}
 	adapter, err := providers.NewCompare(b.Client, cfg)
 	if err != nil {
 		return nil, providers.CompareConfig{}, err
@@ -336,6 +364,31 @@ func BuildCoreEmbeddingAdapter(b *ResolvedBinding, dims int) (*providers.Embeddi
 	adapter, err := providers.NewEmbeddings(b.Client, cfg)
 	if err != nil {
 		return nil, providers.EmbeddingConfig{}, err
+	}
+	return adapter, cfg, nil
+}
+
+func coreChatConfig(b *ResolvedBinding) providers.ChatJSONConfig {
+	return providers.ChatJSONConfig{
+		Model: b.ModelCode,
+		MaxTokens: b.MaxOutputTokens,
+		Temperature: b.Temperature,
+		TopP: b.TopP,
+		Routing: b.Routing,
+		Prices: b.Prices,
+	}
+}
+
+// BuildCoreRerankAdapter builds the text-only adapter from a pinned binding.
+// Search admission still needs to acquire and persist the corresponding snapshot.
+func BuildCoreRerankAdapter(b *ResolvedBinding) (*providers.Rerank, providers.RerankConfig, error) {
+	if b == nil || b.Client == nil {
+		return nil, providers.RerankConfig{}, errors.New("aiwire: resolved binding is required")
+	}
+	cfg := providers.RerankConfig{ID: b.Profile.ID, Model: b.ModelCode, Routing: b.Routing, Prices: b.Prices}
+	adapter, err := providers.NewRerank(b.Client, cfg)
+	if err != nil {
+		return nil, providers.RerankConfig{}, err
 	}
 	return adapter, cfg, nil
 }

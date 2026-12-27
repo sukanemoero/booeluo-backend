@@ -47,9 +47,13 @@ func NewCompare(c *Client, cfg CompareConfig) (*Compare, error) {
 
 // Params are the result-affecting request parameters (for the profile).
 func (cp *Compare) Params() map[string]any {
-	return map[string]any{"prompt_id": ComparePromptID, "contract": comparison.ContractVersion, "max_tokens": cp.cfg.MaxTokens,
+	p := map[string]any{"prompt_id": ComparePromptID, "contract": comparison.ContractVersion, "max_tokens": cp.cfg.MaxTokens,
 		"temperature": cp.cfg.Temperature, "reasoning_effort": cp.cfg.ReasoningEffort, "max_long_side": cp.cfg.MaxLongSide,
 		"routing_only": cp.cfg.Routing.Only}
+	if cp.cfg.TopP != nil {
+		p["top_p"] = *cp.cfg.TopP
+	}
+	return p
 }
 
 // Estimate returns a conservative USD upper estimate for two images.

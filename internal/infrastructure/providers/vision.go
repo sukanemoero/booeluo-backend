@@ -69,6 +69,7 @@ type VisionConfig struct {
 	ProviderMaxTokens     int     `yaml:"provider_max_tokens,omitempty"`
 	ProviderContextTokens int     `yaml:"provider_context_tokens,omitempty"`
 	Temperature           float64 `yaml:"temperature"`
+	TopP                  *float64 `yaml:"top_p,omitempty"`
 	// ReasoningEffort is sent by the openrouter dialect (default "none").
 	ReasoningEffort string `yaml:"reasoning_effort"`
 	MaxLongSide     int    `yaml:"max_long_side"`
@@ -201,6 +202,9 @@ func NewVision(c *Client, cfg VisionConfig) (*Vision, error) {
 	if cfg.MaxTokens < 16 || cfg.MaxTokens > limit {
 		return nil, fmt.Errorf("vision: max_tokens must be 16..%d", limit)
 	}
+	if cfg.TopP != nil && !(*cfg.TopP > 0 && *cfg.TopP <= 1) {
+		return nil, errors.New("vision: top_p must be greater than 0 and at most 1")
+	}
 	if cfg.Temperature < 0 || cfg.Temperature > 1 {
 		return nil, errors.New("vision: temperature must be 0..1")
 	}
@@ -229,6 +233,9 @@ func (v *Vision) Params() map[string]any {
 	p := map[string]any{"prompt_id": v.PromptID(), "max_tokens": v.cfg.MaxTokens, "temperature": v.cfg.Temperature,
 		"reasoning_effort": v.cfg.ReasoningEffort, "max_long_side": v.cfg.MaxLongSide, "taxonomy": v.taxonomy(),
 		"routing_only": v.cfg.Routing.Only}
+	if v.cfg.TopP != nil {
+		p["top_p"] = *v.cfg.TopP
+	}
 	if v.cfg.ValidationPolicy != "" {
 		p["validation_policy"] = v.cfg.ValidationPolicy
 	}
@@ -286,6 +293,9 @@ func (v *Vision) body(im provider.Image) map[string]any {
 		"temperature": v.cfg.Temperature,
 		"stream":      false,
 	}
+	if v.cfg.TopP != nil {
+		b["top_p"] = *v.cfg.TopP
+	}
 	if v.c.conn.Dialect == DialectOpenRouter {
 		b["reasoning"] = map[string]any{"effort": v.cfg.ReasoningEffort}
 		b["provider"] = v.cfg.Routing.body()
@@ -300,6 +310,9 @@ func (v *Vision) Plan(w, h int) map[string]any {
 		"max_tokens": v.cfg.MaxTokens, "image": map[string]any{"width": w, "height": h, "transport": "data_url"},
 		"response_format": "json_schema(strict)", "prompt_id": v.PromptID(), "estimate_usd": v.Estimate(w, h),
 		"price_snapshot": v.cfg.Prices.Snapshot}
+	if v.cfg.TopP != nil {
+		p["top_p"] = *v.cfg.TopP
+	}
 	if v.c.conn.Dialect == DialectOpenRouter {
 		p["reasoning"] = map[string]any{"effort": v.cfg.ReasoningEffort}
 		p["provider"] = v.cfg.Routing.body()

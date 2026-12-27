@@ -71,9 +71,13 @@ func (d *VLMDetector) Info() regions.DetectorInfo {
 
 // Params are the result-affecting request parameters (for the profile).
 func (d *VLMDetector) Params() map[string]any {
-	return map[string]any{"prompt_id": RegionDetectPromptID, "max_tokens": d.cfg.MaxTokens, "temperature": d.cfg.Temperature,
+	p := map[string]any{"prompt_id": RegionDetectPromptID, "max_tokens": d.cfg.MaxTokens, "temperature": d.cfg.Temperature,
 		"reasoning_effort": d.cfg.ReasoningEffort, "max_long_side": d.cfg.MaxLongSide, "max_regions": d.cfg.MaxRegions,
 		"box_scale": RegionBoxScale, "labels": regions.Labels, "routing_only": d.cfg.Routing.Only}
+	if d.cfg.TopP != nil {
+		p["top_p"] = *d.cfg.TopP
+	}
+	return p
 }
 
 // Estimate returns a conservative USD upper estimate for one image.
