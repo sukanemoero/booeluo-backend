@@ -16,12 +16,7 @@ import (
 
 // CoreMaterialization is a credential-free, immutable worker configuration.
 // It is NOT an admission receipt, budget reservation, or permission to send.
-type CoreMaterialization struct {
-	Role string
-	Profile jobs.Profile
-	Space *vectors.Space
-	Member *vectors.Member
-}
+type CoreMaterialization = federation.MaterializedBinding
 
 // materializeCoreProfile uses the actual adapter's result-affecting parameters
 // rather than the raw editor values. The template ID avoids a circular hash;

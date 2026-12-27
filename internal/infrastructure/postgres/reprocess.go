@@ -16,6 +16,10 @@ import (
 // Every request is bound to the current revision and generation; repair
 // lineage refers to an actual failed step on its immutable source plan.
 func (s *JobStore) CreateReprocess(ctx context.Context, req jobs.ReprocessRequest) (jobs.Job, bool, error) {
+	return s.createReprocess(ctx,req,nil)
+}
+
+func (s *JobStore) createReprocess(ctx context.Context, req jobs.ReprocessRequest, prepared *CorePreparedReprocess) (jobs.Job, bool, error) {
 	var out jobs.Job
 	var created bool
 	version, ok := jobs.ReprocessVersion(req.Target)
@@ -24,6 +28,14 @@ func (s *JobStore) CreateReprocess(ctx context.Context, req jobs.ReprocessReques
 		return out, false, jobs.ErrInvalidArgument
 	}
 	intent := req.IntentHash()
+	reservedID:=""
+	if prepared!=nil{
+		var err error
+		reservedID,err=prepared.validate(req)
+		if err!=nil{return out,false,err}
+		req.Bindings=jobs.BindingsOf(prepared.Plan)
+		intent=jobs.RequestHash("core-bound-reprocess.v1",string(intent[:]),prepared.Snapshot.SnapshotID)
+	}
 	err := WithTx(ctx, s.pool, func(tx pgx.Tx) error {
 		// Key locking is independent of the asset, including cross-asset
 		// same-key races. It is released at transaction commit.
@@ -90,6 +102,11 @@ func (s *JobStore) CreateReprocess(ctx context.Context, req jobs.ReprocessReques
 		if err != nil {
 			return err
 		}
+		if prepared!=nil{
+			// No scheduler-visible job exists until the exact receipt and
+			// compiled profile/space definitions have all been verified.
+			if err:=prepared.materialize(ctx,tx,req,plan);err!=nil{return err}
+		}
 		if req.SourceJobID != "" {
 			old, err := getJob(ctx, tx, req.SourceJobID, false)
 			if err != nil {
@@ -146,7 +163,7 @@ func (s *JobStore) CreateReprocess(ctx context.Context, req jobs.ReprocessReques
 		nj.AnyStagedOwner = req.Admin
 		nj.WritebackOptOut = true
 		nj.RequestHash = jobs.RequestHash("bound-reprocess.v1", string(nj.RequestHash[:]), string(intent[:]))
-		out, created, err = insertJob(ctx,tx,nj,generation)
+		out, created, err = insertJobWithID(ctx,tx,nj,generation,reservedID)
 		if err != nil || !created {
 			return err
 		}

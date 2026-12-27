@@ -43,11 +43,14 @@ const MaxSearchFetch = 4 * vectors.MaxTopK
 // identity is a no-op; a different definition under the same ID is
 // jobs.ErrConflict.
 func (s *VectorStore) CreateSpace(ctx context.Context, sp vectors.Space) (created bool, err error) {
+	return createVectorSpace(ctx,s.pool,sp)
+}
+func createVectorSpace(ctx context.Context,q profileRegistrar,sp vectors.Space)(created bool,err error){
 	if err := sp.Validate(); err != nil {
 		return false, err
 	}
 	fp := sp.Fingerprint()
-	tag, err := s.pool.Exec(ctx, `
+	tag, err := q.Exec(ctx, `
 		INSERT INTO vector_spaces (id, dimension, metric, normalization, description, fingerprint)
 		VALUES ($1, $2, $3, $4, $5, $6) ON CONFLICT (id) DO NOTHING`,
 		sp.ID, sp.Dimension, sp.Metric, sp.Normalization, sp.Description, fp[:])
@@ -57,7 +60,7 @@ func (s *VectorStore) CreateSpace(ctx context.Context, sp vectors.Space) (create
 	if tag.RowsAffected() == 1 {
 		return true, nil
 	}
-	_, existing, err := s.Space(ctx, sp.ID)
+	_, existing, err := readVectorSpace(ctx,q,sp.ID)
 	if err != nil {
 		return false, err
 	}
@@ -69,6 +72,9 @@ func (s *VectorStore) CreateSpace(ctx context.Context, sp vectors.Space) (create
 
 // AddMember binds an embedding profile into a space (immutable).
 func (s *VectorStore) AddMember(ctx context.Context, m vectors.Member) (created bool, err error) {
+	return addVectorMember(ctx,s.pool,m)
+}
+func addVectorMember(ctx context.Context,q profileRegistrar,m vectors.Member)(created bool,err error){
 	if err := m.Validate(); err != nil {
 		return false, err
 	}
@@ -76,7 +82,7 @@ func (s *VectorStore) AddMember(ctx context.Context, m vectors.Member) (created 
 	for i, sc := range m.Scopes {
 		scopes[i] = string(sc)
 	}
-	tag, err := s.pool.Exec(ctx, `
+	tag, err := q.Exec(ctx, `
 		INSERT INTO vector_space_members (space_id, dimension, profile_id, role, input_scopes)
 		SELECT $1, sp.dimension, $2, $3, $4 FROM vector_spaces sp WHERE sp.id = $1
 		ON CONFLICT (space_id, profile_id) DO NOTHING`, m.SpaceID, m.ProfileID, m.Role, scopes)
@@ -86,7 +92,7 @@ func (s *VectorStore) AddMember(ctx context.Context, m vectors.Member) (created 
 	if tag.RowsAffected() == 1 {
 		return true, nil
 	}
-	got, err := s.Member(ctx, m.SpaceID, m.ProfileID)
+	got, err := readVectorMember(ctx,q,m.SpaceID,m.ProfileID)
 	if err != nil {
 		return false, err
 	}
@@ -105,10 +111,13 @@ func sameScopes(a, b []vectors.InputScope) bool {
 
 // Space returns a space and its stored fingerprint.
 func (s *VectorStore) Space(ctx context.Context, id string) (vectors.Space, [32]byte, error) {
+	return readVectorSpace(ctx,s.pool,id)
+}
+func readVectorSpace(ctx context.Context,q queryRower,id string)(vectors.Space,[32]byte,error){
 	var sp vectors.Space
 	var fp []byte
 	var fp32 [32]byte
-	err := s.pool.QueryRow(ctx, `
+	err := q.QueryRow(ctx, `
 		SELECT id, dimension, metric, normalization, description, fingerprint FROM vector_spaces WHERE id = $1`, id).
 		Scan(&sp.ID, &sp.Dimension, &sp.Metric, &sp.Normalization, &sp.Description, &fp)
 	if err != nil {
@@ -120,9 +129,12 @@ func (s *VectorStore) Space(ctx context.Context, id string) (vectors.Space, [32]
 
 // Member returns one space member, jobs.ErrNotFound when absent.
 func (s *VectorStore) Member(ctx context.Context, spaceID, profileID string) (vectors.Member, error) {
+	return readVectorMember(ctx,s.pool,spaceID,profileID)
+}
+func readVectorMember(ctx context.Context,q queryRower,spaceID,profileID string)(vectors.Member,error){
 	m := vectors.Member{SpaceID: spaceID, ProfileID: profileID}
 	var scopes []string
-	err := s.pool.QueryRow(ctx, `SELECT role, input_scopes FROM vector_space_members WHERE space_id = $1 AND profile_id = $2`,
+	err := q.QueryRow(ctx, `SELECT role, input_scopes FROM vector_space_members WHERE space_id = $1 AND profile_id = $2`,
 		spaceID, profileID).Scan(&m.Role, &scopes)
 	if err != nil {
 		return vectors.Member{}, wrapNotFound(err, "vector space member")

@@ -127,6 +127,13 @@ func (s *JobStore) Create(ctx context.Context, nj jobs.NewJob) (job jobs.Job, cr
 // first is returned instead (inserted=false), or jobs.ErrConflict when its
 // request hash differs.
 func insertJob(ctx context.Context, tx pgx.Tx, nj jobs.NewJob, gen int64) (job jobs.Job, inserted bool, err error) {
+	return insertJobWithID(ctx,tx,nj,gen,"")
+}
+
+// A Core admission has a preallocated UUID already bound to its durable
+// authorization receipt. Legacy callers continue using a generated UUID.
+func insertJobWithID(ctx context.Context, tx pgx.Tx, nj jobs.NewJob, gen int64, reservedID string) (job jobs.Job, inserted bool, err error) {
+	if reservedID!=""&&!jobs.ValidTraceID(reservedID){return job,false,jobs.ErrInvalidArgument}
 	var id string
 	wrev, wreason, e := writebackAdmission(ctx, tx, nj.WritebackOptOut, jobs.IsSemanticPlan(nj.PlanVersion))
 	if e != nil {
@@ -134,12 +141,12 @@ func insertJob(ctx context.Context, tx pgx.Tx, nj jobs.NewJob, gen int64) (job j
 	}
 	err = tx.QueryRow(ctx, `
 		INSERT INTO jobs (principal, scope, idempotency_key, request_hash, asset_id, asset_revision,
-		                  asset_generation, plan_version, plan, trace_id, upload_batch, writeback_opt_out, writeback_revision, writeback_reason, upload_filename)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, coalesce(NULLIF($10, '')::uuid, gen_random_uuid()), NULLIF($11, ''), $12, $13, $14, NULLIF($15,''))
+		                  asset_generation, plan_version, plan, trace_id, upload_batch, writeback_opt_out, writeback_revision, writeback_reason, upload_filename, id)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, coalesce(NULLIF($10, '')::uuid, gen_random_uuid()), NULLIF($11, ''), $12, $13, $14, NULLIF($15,''),coalesce(NULLIF($16,'')::uuid,gen_random_uuid()))
 		ON CONFLICT (principal, scope, idempotency_key) DO NOTHING
 		RETURNING id`,
 		nj.Principal, nj.Scope, nj.IdempotencyKey, nj.RequestHash[:], nj.AssetID, nj.AssetRevision,
-		gen, nj.PlanVersion, []byte(nj.Plan), nj.TraceID, nj.UploadBatch, nj.WritebackOptOut, wrev, wreason, nj.OriginalFilename).Scan(&id)
+		gen, nj.PlanVersion, []byte(nj.Plan), nj.TraceID, nj.UploadBatch, nj.WritebackOptOut, wrev, wreason, nj.OriginalFilename,reservedID).Scan(&id)
 	if errors.Is(err, pgx.ErrNoRows) {
 		// A concurrent request with the same key committed first.
 		existing, found, err := findJobByKey(ctx, tx, nj)
