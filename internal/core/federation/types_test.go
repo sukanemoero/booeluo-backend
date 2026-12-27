@@ -127,3 +127,42 @@ func TestSnapshotAcceptsOnlyTypedProviderRouting(t *testing.T) {
 		}
 	}
 }
+
+func TestDirectProfileSnapshotRootAndPins(t *testing.T) {
+	direct := func() ExecutionSnapshot {
+		s := validSnapshot()
+		s.SchemaVersion = 2
+		s.StrategyResourceID, s.StrategyRevisionID = 0, 0
+		s.RootKind, s.RootResourceID, s.RootRevisionID = "profile", 3, 30
+		s.Revisions = s.Revisions[:3]
+		return s
+	}
+	s := direct()
+	if err := s.Validate(); err != nil {
+		t.Fatalf("direct profile snapshot rejected: %v", err)
+	}
+	kind, resource, revision, err := s.RootIdentity()
+	if err != nil || kind != "profile" || resource != 3 || revision != 30 {
+		t.Fatalf("unexpected root: %s %d/%d %v", kind, resource, revision, err)
+	}
+	legacy := validSnapshot()
+	if err := legacy.Validate(); err != nil {
+		t.Fatalf("legacy strategy snapshot rejected: %v", err)
+	}
+	for _, mutate := range []func(*ExecutionSnapshot){
+		func(v *ExecutionSnapshot) { v.RootKind = "strategy" },
+		func(v *ExecutionSnapshot) { v.RootRevisionID = 999 },
+		func(v *ExecutionSnapshot) { v.StrategyRevisionID = 40 },
+		func(v *ExecutionSnapshot) { v.EffectiveBindings[0].ModelRevisionID = 999 },
+		func(v *ExecutionSnapshot) { v.EffectiveBindings[0].Role = "rerank" },
+		func(v *ExecutionSnapshot) { v.Revisions[1].DependencyID = nil },
+		func(v *ExecutionSnapshot) { v.Revisions = append(v.Revisions, v.Revisions[0]) },
+		func(v *ExecutionSnapshot) { v.Revisions = append(v.Revisions, RegistryRevision{ID: 99, ResourceID: 99, Kind: "profile", Settings: json.RawMessage(`{}`)}) },
+	} {
+		bad := direct()
+		mutate(&bad)
+		if !errors.Is(bad.Validate(), ErrInvalidSnapshot) {
+			t.Fatalf("invalid direct profile accepted: %+v", bad)
+		}
+	}
+}

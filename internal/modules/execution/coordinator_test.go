@@ -393,3 +393,34 @@ func TestConcurrentRedemptionAndSecretDenial(t *testing.T) {
 		t.Fatalf("expected ErrSecretDenied, got %v", err)
 	}
 }
+
+func TestAcquireDirectProfileSnapshotAndReuseExactPin(t *testing.T) {
+	store := newMemStore()
+	del := &fakeDelegator{}
+	core := &fakeCore{fn: func(_ context.Context, _ string, _ int) (federation.ExecutionSnapshot, error) {
+		s := makeTestSnapshot("job-profile", 4, 40)
+		s.SchemaVersion = 2
+		s.StrategyResourceID, s.StrategyRevisionID = 0, 0
+		s.RootKind, s.RootResourceID, s.RootRevisionID = "profile", 3, 30
+		s.Revisions = s.Revisions[:3]
+		return s, nil
+	}}
+	coord, err := NewCoordinator(del, core, store, nil, Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	req := AcquireRequest{JobID: "job-profile", CoreResourceID: 3, CoreRevisionID: 30, SubjectToken: secrets.New("synthetic-human-token")}
+	snap, err := coord.AcquireSnapshot(context.Background(), req)
+	if err != nil || snap.Snapshot.RootKind != "profile" {
+		t.Fatalf("direct profile acquisition failed: %v", err)
+	}
+	req.SubjectToken = secrets.Secret{}
+	again, err := coord.AcquireSnapshot(context.Background(), req)
+	if err != nil || again.SnapshotID != snap.SnapshotID || core.calls != 1 {
+		t.Fatalf("pinned profile was not reused: %v", err)
+	}
+	req.CoreRevisionID = 31
+	if _, err := coord.AcquireSnapshot(context.Background(), req); !errors.Is(err, federation.ErrRevisionChanged) {
+		t.Fatalf("different profile revision accepted: %v", err)
+	}
+}

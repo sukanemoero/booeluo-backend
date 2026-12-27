@@ -309,8 +309,12 @@ type StrategySettings struct {
 // returned by POST /core/v1/execution-snapshot.
 type ExecutionSnapshot struct {
 	SchemaVersion      int                `json:"schema_version"`
-	StrategyResourceID int64              `json:"strategy_resource_id"`
-	StrategyRevisionID int64              `json:"strategy_revision_id"`
+	StrategyResourceID int64              `json:"strategy_resource_id,omitempty"`
+	StrategyRevisionID int64              `json:"strategy_revision_id,omitempty"`
+	// Schema 2 introduces a direct Profile root without pretending it is a Strategy.
+	RootKind           string             `json:"root_kind,omitempty"`
+	RootResourceID     int64              `json:"root_resource_id,omitempty"`
+	RootRevisionID     int64              `json:"root_revision_id,omitempty"`
 	JobID              string             `json:"job_id"`
 	SnapshotID         string             `json:"snapshot_id"`
 	Precedence         []string           `json:"precedence"`
@@ -357,15 +361,29 @@ func validSnapshotRouting(value any) bool {
 	return true
 }
 
+// RootIdentity normalizes only the supported wire formats. Historical
+// strategy snapshots retain schema 1 and their original field names.
+func (s ExecutionSnapshot) RootIdentity() (kind string, resourceID, revisionID int64, err error) {
+	switch s.SchemaVersion {
+	case 1:
+		if s.StrategyResourceID > 0 && s.StrategyRevisionID > 0 && s.RootKind == "" && s.RootResourceID == 0 && s.RootRevisionID == 0 {
+			return "strategy", s.StrategyResourceID, s.StrategyRevisionID, nil
+		}
+	case 2:
+		if s.RootKind == "profile" && s.RootResourceID > 0 && s.RootRevisionID > 0 && s.StrategyResourceID == 0 && s.StrategyRevisionID == 0 {
+			return s.RootKind, s.RootResourceID, s.RootRevisionID, nil
+		}
+	}
+	return "", 0, 0, fmt.Errorf("%w: invalid execution root for schema_version %d", ErrInvalidSnapshot, s.SchemaVersion)
+}
+
 // Validate enforces the pinned Core ExecutionSnapshot schema and security
 // invariants (HTTPS-only endpoints, valid opaque security: credential_refs,
 // no raw secret material embedded in connection settings).
 func (s ExecutionSnapshot) Validate() error {
-	if s.SchemaVersion != 1 {
-		return fmt.Errorf("%w: unsupported schema_version %d", ErrInvalidSnapshot, s.SchemaVersion)
-	}
-	if s.StrategyResourceID < 1 || s.StrategyRevisionID < 1 {
-		return fmt.Errorf("%w: strategy resource/revision IDs must be positive", ErrInvalidSnapshot)
+	kind, resourceID, revisionID, rootErr := s.RootIdentity()
+	if rootErr != nil {
+		return rootErr
 	}
 	if err := ValidateJobID(s.JobID); err != nil {
 		return fmt.Errorf("%w: %v", ErrInvalidSnapshot, err)
@@ -384,8 +402,16 @@ func (s ExecutionSnapshot) Validate() error {
 			return fmt.Errorf("%w: invalid effective binding for role %q", ErrInvalidSnapshot, b.Role)
 		}
 	}
-	seenStrategy := false
+	seenRoot := false
+	byID := make(map[int64]RegistryRevision, len(s.Revisions))
 	for _, rev := range s.Revisions {
+		if _, duplicate := byID[rev.ID]; duplicate {
+			return fmt.Errorf("%w: duplicate revision ID", ErrInvalidSnapshot)
+		}
+		byID[rev.ID] = rev
+		if rev.Kind == kind && rev.ResourceID == resourceID && rev.ID == revisionID {
+			seenRoot = true
+		}
 		if rev.ID < 1 || rev.ResourceID < 1 {
 			return fmt.Errorf("%w: revision/resource IDs must be positive", ErrInvalidSnapshot)
 		}
@@ -444,19 +470,53 @@ func (s ExecutionSnapshot) Validate() error {
 			}
 		case "profile":
 		case "strategy":
-			if rev.ResourceID == s.StrategyResourceID && rev.ID == s.StrategyRevisionID {
-				seenStrategy = true
+			if s.SchemaVersion == 2 {
+				return fmt.Errorf("%w: direct profile snapshot must not contain a strategy", ErrInvalidSnapshot)
 			}
 		default:
 			return fmt.Errorf("%w: unknown revision kind %q", ErrInvalidSnapshot, rev.Kind)
 		}
 	}
-	if !seenStrategy {
-		return fmt.Errorf("%w: snapshot does not contain target strategy revision %d/%d",
-			ErrInvalidSnapshot, s.StrategyResourceID, s.StrategyRevisionID)
+	if !seenRoot {
+		return fmt.Errorf("%w: snapshot does not contain target %s revision %d/%d", ErrInvalidSnapshot, kind, resourceID, revisionID)
+	}
+	if s.SchemaVersion == 2 {
+		root := byID[revisionID]
+		if root.DependencyID != nil || len(root.Bindings) == 0 || len(root.Bindings) != len(s.EffectiveBindings) {
+			return fmt.Errorf("%w: invalid direct profile binding graph", ErrInvalidSnapshot)
+		}
+		// Every effective binding must correspond to a distinct declared
+		// binding, and its exact model/connection revisions must be present.
+		used := make([]bool, len(root.Bindings))
+		reachable := map[int64]bool{revisionID: true}
+		for _, effective := range s.EffectiveBindings {
+			matched := false
+			for i, declared := range root.Bindings {
+				if !used[i] && declared.Role == effective.Role && declared.Priority == effective.Priority &&
+					declared.ModelRevisionID == effective.ModelRevisionID &&
+					bindingRequired(declared.Required) == bindingRequired(effective.Required) {
+					used[i], matched = true, true
+					break
+				}
+			}
+			model, ok := byID[effective.ModelRevisionID]
+			if !matched || !ok || model.Kind != "model" || model.DependencyID == nil {
+				return fmt.Errorf("%w: unpinned profile model binding", ErrInvalidSnapshot)
+			}
+			connection, ok := byID[*model.DependencyID]
+			if !ok || connection.Kind != "connection" || connection.DependencyID != nil {
+				return fmt.Errorf("%w: unpinned profile connection", ErrInvalidSnapshot)
+			}
+			reachable[model.ID], reachable[connection.ID] = true, true
+		}
+		if len(reachable) != len(byID) {
+			return fmt.Errorf("%w: unrelated revision in direct profile snapshot", ErrInvalidSnapshot)
+		}
 	}
 	return nil
 }
+
+func bindingRequired(value *bool) bool { return value == nil || *value }
 
 // CredentialRefs extracts all unique validated opaque credential references
 // present in connection revisions of the snapshot.

@@ -38,7 +38,7 @@ type Options struct {
 	Now                  func() time.Time
 }
 
-// AcquireRequest identifies the exact job and Core Strategy revision whose
+// AcquireRequest identifies the exact job and Core Profile or Strategy revision whose
 // execution snapshot must be durably obtained before execution.
 type AcquireRequest struct {
 	JobID          string
@@ -175,10 +175,10 @@ func (c *Coordinator) AcquireSnapshot(ctx context.Context, req AcquireRequest) (
 
 		snap, redeemErr := c.core.RedeemExecutionSnapshot(ctx, grant.AccessToken)
 		if redeemErr == nil {
-			// Verify exact returned bindings before committing!
-			if snap.JobID != req.JobID ||
-				snap.StrategyResourceID != req.CoreResourceID ||
-				snap.StrategyRevisionID != req.CoreRevisionID {
+			// Verify exact returned bindings before committing, for either wire version.
+			_, resourceID, revisionID, rootErr := snap.RootIdentity()
+			if rootErr != nil || snap.Validate() != nil || snap.JobID != req.JobID ||
+				resourceID != req.CoreResourceID || revisionID != req.CoreRevisionID {
 				_ = c.store.RecordAttemptOutcome(ctx, attemptID, federation.AttemptFailed, http.StatusOK, "snapshot_binding_mismatch", "")
 				return federation.StoredSnapshot{}, fmt.Errorf("%w: core snapshot bindings do not match job/resource/revision", federation.ErrInvalidSnapshot)
 			}
