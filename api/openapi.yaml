@@ -240,12 +240,12 @@ paths:
       tags: [jobs]
       operationId: getNativeMediaLink
       summary: Resolve an owned Core native post's existing Backend asset link
-      description: Read-only. Revalidates the immutable source descriptor through Core using the separate human-audience token. Returns 404 if the source is unavailable or no link exists. Linking does not authorize processing.
+      description: Read-only. Revalidates the immutable source descriptor through Core using the separate human-audience token. Returns state unlinked only after a verified source read with no mapping; unavailable or unauthorized sources return 404. Linking does not authorize processing.
       parameters:
         - {name: post_id, in: path, required: true, schema: {type: integer, format: int64, minimum: 1}}
         - {name: X-Core-Delegation-Token, in: header, required: true, schema: {type: string}}
       responses:
-        '200': {description: Verified link; analysis_ready is false until the native worker contract is enabled}
+        '200': {description: Verified linked or unlinked source; analysis_ready remains false until the native worker contract is enabled}
         '400': {$ref: '#/components/responses/BadRequest'}
         '401': {$ref: '#/components/responses/Unauthorized'}
         '403': {$ref: '#/components/responses/Forbidden'}

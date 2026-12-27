@@ -33,7 +33,7 @@ func(s *NativeMediaLinkStore)ResolveNativeMedia(ctx context.Context,owner string
         link,err:=readNativeMediaLink(ctx,tx,owner,source)
         if err==nil{out=link;return nil}
         if !errors.Is(err,pgx.ErrNoRows){return err}
-        if !create{return jobs.ErrNotFound}
+        if !create{return federation.ErrNativeMediaUnlinked}
         var id string
         ref:=fmt.Sprintf("core-native/posts/%d",source.PostID)
         if err:=tx.QueryRow(ctx,`INSERT INTO assets(source_type,source_key,owner_principal)

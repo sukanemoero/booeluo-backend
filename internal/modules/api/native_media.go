@@ -47,6 +47,10 @@ func(s *Server)nativeMediaLink(w http.ResponseWriter,r *http.Request,p *principa
     if source.PostID!=id||source.Validate()!=nil{s.writeError(w,r,errUnavailable);return}
     link,created,err:=s.st.NativeMediaLinks.ResolveNativeMedia(r.Context(),owner,source,create)
     if err!=nil{
+        if !create && errors.Is(err,federation.ErrNativeMediaUnlinked){
+            s.writeJSON(w,r,http.StatusOK,federation.NativeMediaLink{Source:source,State:"unlinked",AnalysisReady:false,Reason:"native_worker_read_pending"})
+            return
+        }
         switch{
         case errors.Is(err,jobs.ErrNotFound):s.writeError(w,r,errNotFound)
         case errors.Is(err,jobs.ErrConflict),errors.Is(err,jobs.ErrInputInvalidated):s.conflict(w,r)

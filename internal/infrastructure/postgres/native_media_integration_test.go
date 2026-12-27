@@ -18,7 +18,7 @@ func TestIntegrationNativeMediaLinkNeverAdmitsWork(t *testing.T){
     other,_:=federation.SubjectKey("https://security.invalid/realms/booeluo","bob")
     src:=federation.NativeMediaSource{SchemaVersion:1,PostID:42,IngestionID:"11111111-1111-4111-8111-111111111111",MediaRevision:1,
         SHA256:strings.Repeat("a",64),MD5:strings.Repeat("b",32),FileSize:123,ContentType:"image/png",VerifiedAt:time.Date(2026,12,28,0,0,0,0,time.UTC)}
-    if _,_,err:=links.ResolveNativeMedia(ctx,owner,src,false);!errors.Is(err,jobs.ErrNotFound){t.Fatalf("read before link: %v",err)}
+    if _,_,err:=links.ResolveNativeMedia(ctx,owner,src,false);!errors.Is(err,federation.ErrNativeMediaUnlinked){t.Fatalf("read before link: %v",err)}
     link,created,err:=links.ResolveNativeMedia(ctx,owner,src,true)
     if err!=nil||!created||!jobs.ValidTraceID(link.AssetID)||link.AnalysisReady||!link.Source.Same(src){t.Fatalf("link: %+v %v %v",link,created,err)}
     replay,created,err:=links.ResolveNativeMedia(ctx,owner,src,true)

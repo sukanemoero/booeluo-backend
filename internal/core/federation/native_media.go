@@ -25,6 +25,10 @@ type NativeMediaSource struct {
 
 const MaxNativeMediaBytes = 16 << 20
 
+// ErrNativeMediaUnlinked means the verified source has no mapping. It is
+// deliberately distinct from a hidden, invalidated or conflicting link.
+var ErrNativeMediaUnlinked = errors.New("native media source has no asset link")
+
 func (s NativeMediaSource) Validate() error {
     if s.SchemaVersion!=1 || s.PostID<1 || !jobs.ValidTraceID(s.IngestionID) || s.IngestionID=="00000000-0000-0000-0000-000000000000" ||
         s.MediaRevision!=1 || s.FileSize<1 || s.FileSize>MaxNativeMediaBytes || s.VerifiedAt.IsZero() ||
@@ -56,9 +60,9 @@ func(s NativeMediaSource)Same(other NativeMediaSource)bool{
 // NativeMediaLink is identity-only. It cannot be mistaken for a storage
 // verification receipt or the result of a provider admission.
 type NativeMediaLink struct {
-    AssetID string `json:"asset_id"`
-    AssetRevision int `json:"asset_revision"`
-    Generation int64 `json:"generation"`
+    AssetID string `json:"asset_id,omitempty"`
+    AssetRevision int `json:"asset_revision,omitempty"`
+    Generation int64 `json:"generation,omitempty"`
     Source NativeMediaSource `json:"source"`
     State string `json:"state"`
     AnalysisReady bool `json:"analysis_ready"`
