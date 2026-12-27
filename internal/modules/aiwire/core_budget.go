@@ -44,7 +44,7 @@ func BindCoreBudget(ctx context.Context, b *ResolvedBinding, policy aiendpoint.D
 		return errors.New("aiwire: provider credential requires HTTPS")
 	}
 	free := budget.IsFree(b.ModelCode)
-	if free && !endpoint.AllowsFreeBilling() {
+	if free && (!endpoint.AllowsFreeBilling() || (b.Dialect == providers.DialectOpenRouter && !endpoint.AllowsUpstreams(b.Routing.Only))) {
 		return errors.New("aiwire: free billing is not approved for this endpoint")
 	}
 	if !free {

@@ -203,6 +203,17 @@ func aiCheck(cfg *config.Config, out io.Writer) error {
 // profiles are the built-in ones of -seed-profiles and its budget is the
 // legacy campaign ledger).
 func provisionAI(ctx context.Context, cfg *config.Config, pool *pgxpool.Pool, log *slog.Logger) error {
+	if cfg.Federation.IsIntegrated() {
+		// Only administrator-declared native budget accounts are provisioned.
+		// No legacy Provider YAML profile is opened by integrated migration.
+		if _,err:=aiwire.CoreEndpointPolicy(cfg.Providers.Managed.APIAIManagementConfig);err!=nil{return err}
+		accounts,err:=aiwire.ManagedAccounts(cfg.Providers.Managed)
+		if err!=nil{return err}
+		for id,spec:=range accounts{
+			if _,err:=postgres.EnsureBudgetAccount(ctx,pool,id,spec);err!=nil{return err}
+		}
+		return nil
+	}
 	if !cfg.ProvidersEnabled() {
 		return nil
 	}
@@ -234,8 +245,8 @@ func provisionAI(ctx context.Context, cfg *config.Config, pool *pgxpool.Pool, lo
 // -budget-resolve against the accounts of the provider file.
 func budgetCommand(ctx context.Context, cfg *config.Config, out io.Writer, unresolved bool, resolveID, actualUSD, note string) error {
 	var configured map[string]bool=map[string]bool{}
-	if !cfg.ProvidersEnabled(){return errAIDisabled}
-	if !cfg.Providers.Managed.Enabled||cfg.Providers.ConfigFile!=""{
+	if !cfg.ProvidersEnabled()&&!cfg.Federation.IsIntegrated(){return errAIDisabled}
+	if !cfg.Federation.IsIntegrated()&&(!cfg.Providers.Managed.Enabled||cfg.Providers.ConfigFile!=""){
 		cat,err:=aiCatalog(cfg)
 		if err!=nil{return err}
 		if cat.Registry.Legacy(){return errors.New("legacy provider file uses the external ledger")}
@@ -252,7 +263,7 @@ func budgetCommand(ctx context.Context, cfg *config.Config, out io.Writer, unres
 		return err
 	}
 	defer pool.Close()
-	if cfg.Providers.Managed.Enabled{
+	if cfg.Providers.Managed.Enabled||cfg.Federation.IsIntegrated(){
 		rows,err:=pool.Query(ctx,"SELECT id FROM budget_accounts ORDER BY id")
 		if err!=nil{return err}
 		for rows.Next(){var id string;if err:=rows.Scan(&id);err!=nil{rows.Close();return err};configured[id]=true}

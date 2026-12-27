@@ -37,7 +37,6 @@ import (
 	"github.com/sukanemoero/booeluo-backend/internal/core/jobs"
 	"github.com/sukanemoero/booeluo-backend/internal/core/lifecycle"
 	"github.com/sukanemoero/booeluo-backend/internal/core/logging"
-	"github.com/sukanemoero/booeluo-backend/internal/infrastructure/aiendpoint"
 	"github.com/sukanemoero/booeluo-backend/internal/infrastructure/artifactfs"
 	"github.com/sukanemoero/booeluo-backend/internal/infrastructure/budget"
 	"github.com/sukanemoero/booeluo-backend/internal/infrastructure/coreclient"
@@ -290,7 +289,7 @@ func serve(ctx context.Context, cfg *config.Config, log *slog.Logger) (err error
 	var corePool *execution.CoreClientPool
 	if snapshotCreds != nil && coreClient != nil {
 		dispatchGate = execution.NewDispatchGate(snapshotStore, coreClient, jobCancelerAdapter{store: postgres.NewJobStore(pool)})
-		dynPolicy, err := aiendpoint.NewDynamic(aiendpoint.DynamicOptions{AllowPublicHTTPS: true})
+		dynPolicy, err := aiwire.CoreEndpointPolicy(cfg.Providers.Managed.APIAIManagementConfig)
 		if err != nil {
 			return fmt.Errorf("federation dynamic endpoint policy: %w", err)
 		}

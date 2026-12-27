@@ -19,21 +19,35 @@ import (
 // ManagedPolicy constructs the same deployment allowlist in every role.
 // Neither offline validation nor construction of a lazy runtime dials it.
 func ManagedPolicy(cfg config.APIAIManagementConfig)(aiendpoint.Policy,error){
-	if len(cfg.Destinations)>1024{return aiendpoint.Policy{},fmt.Errorf("too many managed AI destinations")}
+	rules,err:=managedEndpointRules(cfg)
+	if err!=nil{return aiendpoint.Policy{},err}
+	policy,err:=aiendpoint.New(rules)
+	if err!=nil{return aiendpoint.Policy{},fmt.Errorf("invalid managed AI destination policy")}
+	return policy,nil
+}
+
+// CoreEndpointPolicy retains public HTTPS and uses exact deployment rules
+// for private addresses and explicit free billing. It does not dial.
+func CoreEndpointPolicy(cfg config.APIAIManagementConfig)(aiendpoint.DynamicPolicy,error){
+	rules,err:=managedEndpointRules(cfg)
+	if err!=nil{return aiendpoint.DynamicPolicy{},err}
+	return aiendpoint.NewDynamic(aiendpoint.DynamicOptions{AllowPublicHTTPS:true,ApprovedPrivate:rules})
+}
+
+func managedEndpointRules(cfg config.APIAIManagementConfig)([]aiendpoint.Rule,error){
+	if len(cfg.Destinations)>1024{return nil,fmt.Errorf("too many managed AI destinations")}
 	rules:=make([]aiendpoint.Rule,0,len(cfg.Destinations))
 	for _,d:=range cfg.Destinations{
-		if len(d.PrivateIPs)>16{return aiendpoint.Policy{},fmt.Errorf("too many managed AI private addresses")}
+		if len(d.PrivateIPs)>16{return nil,fmt.Errorf("too many managed AI private addresses")}
 		r:=aiendpoint.Rule{BaseURL:d.BaseURL,Public:d.Public,AllowUnauthenticated:d.AllowUnauthenticated,AllowedUpstreams:d.AllowedUpstreams,AllowFreeBilling:d.AllowFreeBilling}
 		for _,raw:=range d.PrivateIPs{
 			ip,err:=netip.ParseAddr(raw)
-			if err!=nil{return aiendpoint.Policy{},fmt.Errorf("invalid managed AI private address")}
+			if err!=nil{return nil,fmt.Errorf("invalid managed AI private address")}
 			r.PrivateIPs=append(r.PrivateIPs,ip)
 		}
 		rules=append(rules,r)
 	}
-	policy,err:=aiendpoint.New(rules)
-	if err!=nil{return aiendpoint.Policy{},fmt.Errorf("invalid managed AI destination policy")}
-	return policy,nil
+	return rules,nil
 }
 
 func ManagedAccounts(cfg config.ManagedProvidersConfig)(map[string]budget.AccountSpec,error){

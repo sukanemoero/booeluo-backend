@@ -54,7 +54,6 @@ import (
 	"github.com/sukanemoero/booeluo-backend/internal/core/lifecycle"
 	"github.com/sukanemoero/booeluo-backend/internal/core/logging"
 	"github.com/sukanemoero/booeluo-backend/internal/core/secrets"
-	"github.com/sukanemoero/booeluo-backend/internal/infrastructure/aiendpoint"
 	"github.com/sukanemoero/booeluo-backend/internal/infrastructure/coreclient"
 	"github.com/sukanemoero/booeluo-backend/internal/infrastructure/fixturefs"
 	"github.com/sukanemoero/booeluo-backend/internal/infrastructure/natsjs"
@@ -331,7 +330,7 @@ func serve(ctx context.Context, cfg *config.Config, log *slog.Logger) (err error
 		if coreClient != nil {
 			coreGate = execution.NewDispatchGate(snapshotStore, coreClient, embeddingJobCanceler{store: postgres.NewJobStore(pool)})
 		}
-		pol, err := aiendpoint.NewDynamic(aiendpoint.DynamicOptions{AllowPublicHTTPS: true})
+		pol, err := aiwire.CoreEndpointPolicy(cfg.Providers.Managed.APIAIManagementConfig)
 		if err != nil {
 			return fmt.Errorf("worker-embedding dynamic endpoint policy: %w", err)
 		}
