@@ -228,6 +228,12 @@ func NewDynamic(opts DynamicOptions) (DynamicPolicy, error) {
 }
 
 // Approve validates a dynamic endpoint URL statically without performing DNS.
+// ApproveProbe permits only an exact operator-listed destination. Dynamic
+// public HTTPS approval for actual authorized jobs is not probe permission.
+func (d DynamicPolicy) ApproveProbe(raw string) (Endpoint,error) {
+	return d.private.Approve(raw)
+}
+
 func (d DynamicPolicy) Approve(raw string) (Endpoint, error) {
 	e, err := canonical(raw)
 	if err != nil {

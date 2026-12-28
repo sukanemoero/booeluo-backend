@@ -418,49 +418,7 @@ func (s ExecutionSnapshot) Validate() error {
 		}
 		switch rev.Kind {
 		case "connection":
-			var raw map[string]any
-			if err := json.Unmarshal(rev.Settings, &raw); err != nil {
-				return fmt.Errorf("%w: invalid connection settings JSON", ErrInvalidSnapshot)
-			}
-			for k := range raw {
-				switch k {
-				case "protocol", "endpoint", "credential_ref", "credential_version",
-					"provider", "dialect", "auth", "tls_policy_ref",
-					"connect_timeout_seconds", "read_timeout_seconds", "max_request_bytes",
-					"capabilities", "enabled", "schema_version", "routing", "zero_data_retention":
-				default:
-					// Reject unexpected fields such as api_key, secret, password, token.
-					return fmt.Errorf("%w: unexpected connection setting key %q", ErrInvalidSnapshot, k)
-				}
-			}
-			if version, exists := raw["schema_version"]; exists && version != float64(1) {
-				return fmt.Errorf("%w: unsupported connection schema_version", ErrInvalidSnapshot)
-			}
-			if zdr, exists := raw["zero_data_retention"]; exists {
-				if _, ok := zdr.(bool); !ok {
-					return fmt.Errorf("%w: zero_data_retention must be boolean", ErrInvalidSnapshot)
-				}
-			}
-			if routing, exists := raw["routing"]; exists && !validSnapshotRouting(routing) {
-				return fmt.Errorf("%w: invalid connection routing policy", ErrInvalidSnapshot)
-			}
-			var cs ConnectionSettings
-			if err := json.Unmarshal(rev.Settings, &cs); err != nil {
-				return fmt.Errorf("%w: connection settings: %v", ErrInvalidSnapshot, err)
-			}
-			if cs.CredentialVersion < 0 || rev.CredentialVersion < 0 {
-				return fmt.Errorf("%w: credential_version must be >= 1 when present", ErrInvalidSnapshot)
-			}
-			if cs.Protocol != "https-json" {
-				return fmt.Errorf("%w: unsupported connection protocol %q", ErrInvalidSnapshot, cs.Protocol)
-			}
-			u, err := url.Parse(cs.Endpoint)
-			if err != nil || !strings.EqualFold(u.Scheme, "https") || u.Host == "" {
-				return fmt.Errorf("%w: connection endpoint must be an HTTPS URL", ErrInvalidSnapshot)
-			}
-			if _, err := ParseCredentialRef(cs.CredentialRef); err != nil {
-				return fmt.Errorf("%w: %v", ErrInvalidSnapshot, err)
-			}
+			if err := ValidateRegistryConnection(rev); err != nil { return err }
 		case "model":
 			var raw map[string]any
 			if err := json.Unmarshal(rev.Settings, &raw); err != nil || raw == nil {
@@ -645,4 +603,53 @@ type SnapshotStore interface {
 type MediaPublicationPort interface {
 	ContractSupported() bool
 	ReadOriginalDigest(ctx context.Context, postID int64) (sha256Hex string, err error)
+}
+
+// ValidateRegistryConnection is shared by execution snapshots and read-only
+// runtime diagnostics; an editor-valid setting may still lack an adapter.
+func ValidateRegistryConnection(rev RegistryRevision) error {
+	var raw map[string]any
+	if err := json.Unmarshal(rev.Settings, &raw); err != nil {
+		return fmt.Errorf("%w: invalid connection settings JSON", ErrInvalidSnapshot)
+	}
+	for k := range raw {
+		switch k {
+		case "protocol", "endpoint", "credential_ref", "credential_version",
+			"provider", "dialect", "auth", "tls_policy_ref",
+			"connect_timeout_seconds", "read_timeout_seconds", "max_request_bytes",
+			"capabilities", "enabled", "schema_version", "routing", "zero_data_retention":
+		default:
+			// Reject unexpected fields such as api_key, secret, password, token.
+			return fmt.Errorf("%w: unexpected connection setting key %q", ErrInvalidSnapshot, k)
+		}
+	}
+	if version, exists := raw["schema_version"]; exists && version != float64(1) {
+		return fmt.Errorf("%w: unsupported connection schema_version", ErrInvalidSnapshot)
+	}
+	if zdr, exists := raw["zero_data_retention"]; exists {
+		if _, ok := zdr.(bool); !ok {
+			return fmt.Errorf("%w: zero_data_retention must be boolean", ErrInvalidSnapshot)
+		}
+	}
+	if routing, exists := raw["routing"]; exists && !validSnapshotRouting(routing) {
+		return fmt.Errorf("%w: invalid connection routing policy", ErrInvalidSnapshot)
+	}
+	var cs ConnectionSettings
+	if err := json.Unmarshal(rev.Settings, &cs); err != nil {
+		return fmt.Errorf("%w: connection settings: %v", ErrInvalidSnapshot, err)
+	}
+	if cs.CredentialVersion < 0 || rev.CredentialVersion < 0 {
+		return fmt.Errorf("%w: credential_version must be >= 1 when present", ErrInvalidSnapshot)
+	}
+	if cs.Protocol != "https-json" {
+		return fmt.Errorf("%w: unsupported connection protocol %q", ErrInvalidSnapshot, cs.Protocol)
+	}
+	u, err := url.Parse(cs.Endpoint)
+	if err != nil || !strings.EqualFold(u.Scheme, "https") || u.Host == "" {
+		return fmt.Errorf("%w: connection endpoint must be an HTTPS URL", ErrInvalidSnapshot)
+	}
+	if _, err := ParseCredentialRef(cs.CredentialRef); err != nil {
+		return fmt.Errorf("%w: %v", ErrInvalidSnapshot, err)
+	}
+	return nil
 }

@@ -235,6 +235,38 @@ paths:
           description: Authentication required
         '403':
           description: Admin authorization required
+  /v1/core/resources/{resource_id}/revisions/{revision_id}/runtime-status:
+    get:
+      tags: [jobs]
+      operationId: getCoreRuntimeStatus
+      summary: Read exact active Core revision diagnostics and own recent inference observation
+      description: Requires matching verified human Core/Backend audiences, Core recursive use and root view. No inference, secret value, grant, budget mutation or provider network probe. Observations cover only the caller's requests in the last seven days.
+      parameters:
+        - {name: resource_id, in: path, required: true, schema: {type: integer, format: int64, minimum: 1}}
+        - {name: revision_id, in: path, required: true, schema: {type: integer, format: int64, minimum: 1}}
+        - {name: X-Core-Delegation-Token, in: header, required: true, schema: {type: string}}
+      responses:
+        '200': {description: Bounded runtime status, not an execution receipt}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '409': {$ref: '#/components/responses/Conflict'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+  /v1/core/resources/{resource_id}/revisions/{revision_id}/runtime-probe:
+    post:
+      tags: [jobs]
+      operationId: probeCoreConnectionTransport
+      summary: Explicit rate-limited TCP or system TLS transport probe for an operator-listed Connection
+      description: No provider HTTP request, credential or inference. Only exact operator-approved destinations; dynamic public HTTPS job permission does not imply probe permission. Custom TLS and provider authentication are not validated.
+      parameters:
+        - {name: resource_id, in: path, required: true, schema: {type: integer, format: int64, minimum: 1}}
+        - {name: revision_id, in: path, required: true, schema: {type: integer, format: int64, minimum: 1}}
+        - {name: X-Core-Delegation-Token, in: header, required: true, schema: {type: string}}
+      responses:
+        '200': {description: Runtime status and transport-only probe result}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '409': {$ref: '#/components/responses/Conflict'}
+        '503': {$ref: '#/components/responses/Unavailable'}
   /v1/core/posts/{post_id}/asset-link:
     get:
       tags: [jobs]

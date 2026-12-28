@@ -177,6 +177,7 @@ type Stores struct {
 	// authority check. Both must be configured to admit profile apply.
 	CoreProfileCompiler func(federation.StoredSnapshot,string)(jobs.Plan,[]federation.MaterializedBinding,error)
 	CoreProfileAuthorize func(context.Context,federation.StoredSnapshot)error
+	CoreRuntimeStatus func(context.Context,string,int64,int64,secrets.Secret,bool)(federation.RuntimeStatus,error)
 	NativeMediaForAsset func(context.Context,jobs.ReprocessRequest)(*federation.NativeMediaSource,error)
 	NativeMediaBinder func(context.Context,federation.StoredSnapshot,federation.NativeMediaSource,secrets.Secret)error
 	NativeMediaAvailable func(context.Context)bool

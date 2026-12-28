@@ -21,7 +21,7 @@ type CoreMaterialization = federation.MaterializedBinding
 // materializeCoreProfile uses the actual adapter's result-affecting parameters
 // rather than the raw editor values. The template ID avoids a circular hash;
 // roles and exact pins distinguish different uses of the same model.
-func materializeCoreProfile(snap federation.StoredSnapshot, b *ResolvedBinding, model map[string]any, target string) error {
+func materializeCoreProfile(rootResourceID,rootRevisionID int64, b *ResolvedBinding, model map[string]any, target string) error {
 	preprocessing := "remote-whole-1536"
 	if b.ConditionalPreprocessing {
 		preprocessing = content.WholeConditionalProfile
@@ -102,8 +102,8 @@ func materializeCoreProfile(snap federation.StoredSnapshot, b *ResolvedBinding, 
 	if err != nil { return err }
 	params["routing_policy"] = routing
 	params["core_binding_role"] = b.Role
-	params["core_root_resource_id"] = snap.CoreResourceID
-	params["core_root_revision_id"] = snap.CoreRevisionID
+	params["core_root_resource_id"] = rootResourceID
+	params["core_root_revision_id"] = rootRevisionID
 	params["core_model_revision_id"] = b.ModelRevision.ID
 	params["core_connection_revision_id"] = b.ConnectionRevision.ID
 	// This is an immutable lineage label, not permission to reuse an existing space.

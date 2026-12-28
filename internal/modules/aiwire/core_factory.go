@@ -66,20 +66,27 @@ func ResolveSnapshotBinding(
 
 func resolveSnapshotBinding(snap federation.StoredSnapshot, role string, creds map[string]federation.SecretMaterial,
 	httpClient *http.Client, log *slog.Logger, planOnly bool) (*ResolvedBinding, error) {
+	return resolveRegistryBinding(federation.RuntimeContext{ResourceID:snap.CoreResourceID,RevisionID:snap.CoreRevisionID,Revisions:snap.Snapshot.Revisions,EffectiveBindings:snap.Snapshot.EffectiveBindings},role,creds,httpClient,log,planOnly)
+}
+
+// Shared pure configuration projection. A RuntimeContext is NOT a receipt;
+// callers outside verified execution can only use planOnly with nil transport.
+func resolveRegistryBinding(graph federation.RuntimeContext, role string, creds map[string]federation.SecretMaterial,
+	httpClient *http.Client, log *slog.Logger, planOnly bool) (*ResolvedBinding,error) {
 	if role == "" {
 		return nil, errors.New("aiwire: binding role is required")
 	}
 	if !planOnly && httpClient == nil {
 		return nil, errors.New("aiwire: gated http client is required")
 	}
-	byID := make(map[int64]federation.RegistryRevision, len(snap.Snapshot.Revisions))
-	for _, rev := range snap.Snapshot.Revisions {
+	byID := make(map[int64]federation.RegistryRevision, len(graph.Revisions))
+	for _, rev := range graph.Revisions {
 		byID[rev.ID] = rev
 	}
 	var matched *federation.EffectiveBinding
-	for i := range snap.Snapshot.EffectiveBindings {
-		if snap.Snapshot.EffectiveBindings[i].Role == role {
-			matched = &snap.Snapshot.EffectiveBindings[i]
+	for i := range graph.EffectiveBindings {
+		if graph.EffectiveBindings[i].Role == role {
+			matched = &graph.EffectiveBindings[i]
 			break
 		}
 	}
@@ -294,7 +301,7 @@ func resolveSnapshotBinding(snap federation.StoredSnapshot, role string, creds m
 		Routing: routing,
 		Prices: prices,
 	}
-	if err := materializeCoreProfile(snap, resolved, modelSettings, target); err != nil {
+	if err := materializeCoreProfile(graph.ResourceID, graph.RevisionID, resolved, modelSettings, target); err != nil {
 		return nil, err
 	}
 	return resolved, nil

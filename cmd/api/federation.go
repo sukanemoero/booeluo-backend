@@ -146,6 +146,10 @@ func wireFederation(cfg *config.Config, pool *pgxpool.Pool, stores *api.Stores, 
 			policy,err:=aiwire.CoreEndpointPolicy(cfg.Providers.Managed.APIAIManagementConfig)
 			if err!=nil{return err}
 			opts.CoreProfileRequiredACR=f.Delegation.RequiredACR
+			if pool!=nil {
+				diagnostics:=aiwire.NewCoreDiagnostics(coreClient,baoClient,postgres.NewCoreRuntimeStatusStore(pool),policy)
+				stores.CoreRuntimeStatus=diagnostics.Check
+			}
 			stores.CoreProfileCompiler=func(snap federation.StoredSnapshot,target string)(jobs.Plan,[]federation.MaterializedBinding,error){
 				return aiwire.CompileCoreApplyPlan(snap,target,policy)
 			}
