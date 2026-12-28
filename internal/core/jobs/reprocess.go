@@ -56,11 +56,11 @@ func CoreProfileTarget(target string) bool {
 }
 
 // CoreNativeProfileTarget enables only plans whose complete prerequisite
-// and result paths support native originals. Whole-image indexing remains
-// disabled until native visibility is integrated into similarity search.
+// and result paths support native originals. Whole-image indexing uses the
+// native direct-vector index contract, never the legacy global graph.
 func CoreNativeProfileTarget(target string) bool {
 	switch target {
-	case P2VisionStep, P2ContentRatingStep, P2EmbedSemanticStep, P2EmbedAffectiveStep, P2EmbedSubjectStep, P2EmbedEnrichedStep:
+	case P2VisionStep, P2ContentRatingStep, P2EmbedImageStep, P2EmbedSemanticStep, P2EmbedAffectiveStep, P2EmbedSubjectStep, P2EmbedEnrichedStep:
 		return true
 	}
 	return false

@@ -271,7 +271,7 @@ paths:
     post:
       tags: [jobs]
       operationId: searchNativeSimilar
-      summary: Find owned Core native posts by an existing semantic or affective vector
+      summary: Find owned Core native posts by an existing semantic, affective or full-image vector
       description: Read-only, no provider call or budget reservation. Requires matching human audiences with Core library read and registry use, Backend jobs read or write. The exact active Profile is compiled offline; only current vectors from that pinned space can rank. Each candidate is checked against live Core owner/source authority. A bounded prefix of 128 ranked candidates is inspected; complete=false means the requested number of verified hits could not be established within that prefix. No foreign-owner, stale, or unverified source is returned.
       parameters:
         - {name: post_id, in: path, required: true, schema: {type: integer, format: int64, minimum: 1}}
@@ -287,7 +287,7 @@ paths:
               properties:
                 core_resource_id: {type: integer, format: int64, minimum: 1}
                 core_revision_id: {type: integer, format: int64, minimum: 1}
-                role: {type: string, enum: [semantic, affective]}
+                role: {type: string, enum: [semantic, affective, embedding]}
                 top_k: {type: integer, minimum: 1, maximum: 20}
       responses:
         '200': {description: Exact origin and profile IDs, role, completeness and verified post IDs with cosine distances}

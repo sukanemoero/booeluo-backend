@@ -16,9 +16,11 @@ import (
 // snapshot checks are necessary but not sufficient. Every candidate MUST
 // pass a fresh Core owner/source check before it is returned to a human.
 func(s *NativeMediaLinkStore)NativeSimilarityCandidates(ctx context.Context,owner string,origin federation.NativeMediaSource,req federation.NativeSimilarityRequest,m federation.MaterializedBinding)([]federation.NativeSimilarityCandidate,bool,error){
+    scopes:=[]vectors.InputScope{vectors.ScopeText}
+    if req.Role==jobs.BindingEmbedding{scopes=[]vectors.InputScope{vectors.ScopeFull,vectors.ScopeText}}
     if !nativeOwner.MatchString(owner)||origin.Validate()!=nil||req.Validate()!=nil||m.Role!=req.Role||
         m.Space==nil||m.Member==nil||m.Space.ID!=m.Profile.ID||m.Profile.Capability!=jobs.CapabilityEmbedding||
-        m.Space.Metric!=vectors.Cosine||m.Member.Role!=vectors.RoleBoth||!sameScopes(m.Member.Scopes,[]vectors.InputScope{vectors.ScopeText}) {
+        m.Space.Metric!=vectors.Cosine||m.Member.Role!=vectors.RoleBoth||!sameScopes(m.Member.Scopes,scopes) {
         return nil,false,jobs.ErrInvalidArgument
     }
     link,_,err:=s.ResolveNativeMedia(ctx,owner,origin,false)
@@ -49,14 +51,19 @@ func(s *NativeMediaLinkStore)NativeSimilarityCandidates(ctx context.Context,owne
         JOIN asset_revisions r ON r.asset_id=a.id AND r.revision=ev.asset_revision
         JOIN core_native_media_links l ON l.asset_id=a.id AND l.asset_revision=r.revision
         JOIN analysis_source_digests d ON d.asset_id=a.id AND d.asset_revision=r.revision AND d.source_sha256=r.sha256
-        JOIN semantic_snapshots ss ON ss.id=ev.semantic_snapshot_id AND ss.asset_id=a.id AND ss.asset_revision=r.revision AND ss.source_sha256=r.sha256
+        LEFT JOIN semantic_snapshots ss ON ss.id=ev.semantic_snapshot_id AND ss.asset_id=a.id AND ss.asset_revision=r.revision AND ss.source_sha256=r.sha256
+        LEFT JOIN artifacts ar ON ar.id=ev.artifact_id AND ar.asset_id=a.id AND ar.asset_revision=r.revision AND ar.source_sha256=r.sha256
         JOIN jobs j ON j.id=ev.job_id AND j.asset_id=a.id AND j.asset_revision=r.revision AND j.asset_generation=a.generation AND j.principal=a.owner_principal
         JOIN core_execution_snapshots cs ON cs.job_id=j.id::text AND cs.core_resource_id=$4 AND cs.core_revision_id=$5
-        WHERE ev.space_id=$1 AND ev.profile_id=$1 AND ev.lifecycle='active' AND ev.input_scope='text'
-          AND ev.text_kind='snapshot' AND ev.artifact_id IS NULL AND ev.subject_ref IS NULL
+        JOIN provider_profiles pp ON pp.id=ev.profile_id
+        WHERE ev.space_id=$1 AND ev.profile_id=$1 AND ev.lifecycle='active'
+          AND ev.subject_ref IS NULL
+          AND (($9::text='embedding' AND `+nativeWholeVectorPredicate+`)
+            OR ($9::text IN ('semantic','affective') AND ev.input_scope='text'
+              AND ev.text_kind='snapshot' AND ev.artifact_id IS NULL AND ss.id IS NOT NULL
+              AND ss.id=(SELECT sn.id FROM semantic_snapshots sn WHERE sn.asset_id=a.id AND sn.asset_revision=r.revision ORDER BY sn.snapshot_version DESC LIMIT 1)))
           AND a.owner_principal=$2 AND a.source_type='core_native' AND a.lifecycle='active'
           AND r.lifecycle='active' AND a.current_revision=r.revision AND ev.source_sha256=r.sha256 AND d.source_kind='core_native'
-          AND ss.id=(SELECT sn.id FROM semantic_snapshots sn WHERE sn.asset_id=a.id AND sn.asset_revision=r.revision ORDER BY sn.snapshot_version DESC LIMIT 1)
           AND NOT EXISTS(SELECT 1 FROM asset_integrity i WHERE i.asset_id=a.id AND (i.quarantined OR i.status<>'active'))
           AND NOT EXISTS(SELECT 1 FROM deletion_intents di WHERE di.asset_id=a.id AND di.state='requested')
         ORDER BY a.id,ev.created_at DESC,ev.id DESC
@@ -66,7 +73,7 @@ func(s *NativeMediaLinkStore)NativeSimilarityCandidates(ctx context.Context,owne
         CASE WHEN e.asset_id=origin.asset_id THEN 0::float8 ELSE (e.embedding <=> origin.embedding)::float8 END AS distance
       FROM eligible e CROSS JOIN origin
       ORDER BY self DESC,distance,e.post_id LIMIT $8`,
-      profile.ID,owner,link.AssetID,req.ResourceID,req.RevisionID,origin.PostID,mustNativeDigest(origin.SHA256),federation.NativeSimilarityScanLimit+2)
+      profile.ID,owner,link.AssetID,req.ResourceID,req.RevisionID,origin.PostID,mustNativeDigest(origin.SHA256),federation.NativeSimilarityScanLimit+2,req.Role)
     if err!=nil{return nil,false,err}
     defer rows.Close()
     found:=false

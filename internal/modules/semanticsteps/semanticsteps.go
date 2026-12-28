@@ -66,6 +66,9 @@ type Rebuilder interface {
 
 // IndexHandler is the index step handler.
 type IndexHandler struct {
+	// NativeIndex verifies a Core-native whole-image vector and returns true
+	// only for that source. It never builds an unscoped graph generation.
+	NativeIndex func(context.Context,jobs.Job,string,string)(bool,error)
 	Vectors    VectorLookup
 	Similarity SimilarityBuilder
 	Complete   Completer
@@ -97,6 +100,14 @@ func (h *IndexHandler) Handle(ctx context.Context, t worker.Task) (worker.Commit
 		k = DefaultSimilarityK
 	}
 	return func(ctx context.Context, l jobs.Lease) error {
+		if h.NativeIndex!=nil {
+			native,err:=h.NativeIndex(ctx,t.Job,vid,space)
+			if err!=nil{return err}
+			if native{
+				out,_:=json.Marshal(map[string]any{"vector_id":vid,"space_id":space,"index_scope":"core_native_direct","edges":0})
+				return h.Complete.Complete(ctx,l,out)
+			}
+		}
 		gen, edges, err := h.Similarity.BuildSimilarity(ctx, space, k)
 		if err != nil {
 			// Not durable: the runtime naks and the delivery is retried.

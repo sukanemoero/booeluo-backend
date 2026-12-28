@@ -165,6 +165,7 @@ func startPinnedP2(ctx context.Context,cfg *config.Config,pool *pgxpool.Pool,con
 		}
 	}
 	ih:=&semanticsteps.IndexHandler{Vectors:vectorLookup{vs},Similarity:knowledgesvc.NewGraphService(pool,graph.Options{}),Complete:stepCompleter{steps},Log:log}
+	if integrated{ih.NativeIndex=vs.CheckNativeIndex}
 	out.index,err=start(natsjs.IndexConsumer,ih)
 	if err!=nil{return fail(err)}
 	return out,nil

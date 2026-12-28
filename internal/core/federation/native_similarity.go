@@ -12,7 +12,7 @@ type NativeSimilarityRequest struct {
     TopK int `json:"top_k"`
 }
 func (r NativeSimilarityRequest) Validate() error {
-    if r.ResourceID<1||r.RevisionID<1||r.TopK<1||r.TopK>20||(r.Role!="semantic"&&r.Role!="affective"){
+    if r.ResourceID<1||r.RevisionID<1||r.TopK<1||r.TopK>20||(r.Role!="semantic"&&r.Role!="affective"&&r.Role!="embedding"){
         return ErrInvalidSnapshot
     }
     return nil

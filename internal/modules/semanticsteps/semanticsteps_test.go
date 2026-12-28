@@ -119,3 +119,29 @@ func TestSnapshotHandler(t *testing.T) {
 		t.Fatalf("not stored: %v", err)
 	}
 }
+
+func TestNativeIndexNeverBuildsLegacyGraph(t *testing.T){
+    sim,done:=&fakeSim{},&fakeDone{}
+    tk:=task(jobs.P2IndexStep)
+    tk.Job.PlanVersion,_=jobs.ReprocessVersion(jobs.P2EmbedImageStep)
+    calls:=0
+    h:=&IndexHandler{Vectors:fakeVec{id:"v",space:"sp"},Similarity:sim,Complete:done,
+        NativeIndex:func(_ context.Context,j jobs.Job,id,space string)(bool,error){
+            calls++
+            if j.ID!=tk.Job.ID||id!="v"||space!="sp"{t.Fatal("wrong job or vector")}
+            return true,nil
+        }}
+    commit,err:=h.Handle(context.Background(),tk)
+    if err!=nil{t.Fatal(err)}
+    if err=commit(context.Background(),jobs.Lease{});err!=nil{t.Fatal(err)}
+    var out map[string]any
+    if json.Unmarshal(done.out,&out)!=nil||out["index_scope"]!="core_native_direct"||out["similarity_generation"]!=nil||sim.calls!=0||calls!=1{t.Fatalf("native index: %s graph=%d calls=%d",done.out,sim.calls,calls)}
+    h.NativeIndex=func(context.Context,jobs.Job,string,string)(bool,error){return false,jobs.ErrInputInvalidated}
+    commit,err=h.Handle(context.Background(),tk)
+    if err!=nil{t.Fatal(err)}
+    if err=commit(context.Background(),jobs.Lease{});!errors.Is(err,jobs.ErrInputInvalidated)||sim.calls!=0{t.Fatalf("invalid native vector fell back: %v",err)}
+    h.NativeIndex=func(context.Context,jobs.Job,string,string)(bool,error){return false,nil}
+    commit,err=h.Handle(context.Background(),tk)
+    if err!=nil{t.Fatal(err)}
+    if err=commit(context.Background(),jobs.Lease{});err!=nil||sim.calls!=1{t.Fatalf("legacy index: %v %d",err,sim.calls)}
+}

@@ -19,7 +19,7 @@ func(s *Server)nativeSimilar(w http.ResponseWriter,r *http.Request,p *principal)
     if err!=nil||id<1||strconv.FormatInt(id,10)!=rawID||r.URL.RawQuery!=""{s.writeError(w,r,badRequest("invalid_native_search","exact post ID and no query parameters required"));return}
     var req federation.NativeSimilarityRequest
     if e:=s.decodeJSON(w,r,&req);e!=nil{s.writeError(w,r,e);return}
-    if req.Validate()!=nil{s.writeError(w,r,badRequest("invalid_native_search","exact active Profile IDs, semantic or affective role and top_k 1..20 required"));return}
+    if req.Validate()!=nil{s.writeError(w,r,badRequest("invalid_native_search","exact active Profile IDs, semantic, affective or embedding role and top_k 1..20 required"));return}
     values:=r.Header.Values("X-Core-Delegation-Token")
     if len(values)!=1||strings.TrimSpace(values[0])==""{s.writeError(w,r,errUnauthorized);return}
     raw:=strings.TrimSpace(values[0])
