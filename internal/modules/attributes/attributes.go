@@ -96,6 +96,8 @@ type Options struct {
 	SelectProfiles func(context.Context, jobs.Job) ([]content.PreprocessProfile, error)
 	// Artifacts stores derivative bytes (nil: no derivatives).
 	Artifacts ArtifactWriter
+	// ReadNative reads the exact Core original for this admitted job.
+	ReadNative func(context.Context,jobs.Job,Target)([]byte,error)
 	// MaxInputBytes bounds the original read back.
 	MaxInputBytes int64
 	Logger        *slog.Logger
@@ -158,12 +160,25 @@ func (h *Handler) Handle(ctx context.Context, t worker.Task) (worker.Commit, err
 	case err != nil:
 		return canceled(nil, storeErr("read stored binding", err))
 	}
-	if tgt.Instance != h.client.Instance() {
-		return nil, failure(jobs.CategoryPermanent, jobs.ClassDataIntegrity, CodePostMissing, "the stored binding names another Booru instance", nil)
-	}
-	data, err := h.readStored(ctx, tgt)
-	if err != nil {
-		return nil, err
+	var data []byte
+	if tgt.Native {
+		if h.opts.ReadNative==nil{return nil,worker.Permanent("native_reader_unavailable","native Core media reader is not configured",nil)}
+		if tgt.StoredSize>h.opts.MaxInputBytes{return nil,worker.Permanent(CodeDecodeLimit,"native original exceeds configured limit",nil)}
+		data,err=h.opts.ReadNative(ctx,t.Job,tgt)
+		if err!=nil{
+			if errors.Is(err,jobs.ErrInputInvalidated)||errors.Is(err,context.Canceled){return nil,err}
+			if errors.Is(err,jobs.ErrInputMismatch)||errors.Is(err,jobs.ErrInputTooLarge){return nil,worker.Permanent(CodeStoredMismatch,"native original does not match its pin",err)}
+			return nil,worker.Transient("native_original_unavailable","Core native original read failed",err)
+		}
+		if int64(len(data))!=tgt.StoredSize||sha256.Sum256(data)!=tgt.Ref.StoredSHA256{
+			return nil,worker.Permanent(CodeStoredMismatch,"native original does not match its pin",nil)
+		}
+	} else {
+		if tgt.Instance != h.client.Instance() {
+			return nil, failure(jobs.CategoryPermanent, jobs.ClassDataIntegrity, CodePostMissing, "the stored binding names another Booru instance", nil)
+		}
+		data,err=h.readStored(ctx,tgt)
+		if err!=nil{return nil,err}
 	}
 	resp, err := h.dec.Measure(ctx, data)
 	if err != nil {

@@ -3,6 +3,7 @@ package postgres
 import (
 	"context"
 	"encoding/json"
+	"encoding/hex"
 	"errors"
 	"fmt"
 
@@ -57,11 +58,20 @@ func beginAttributesAttempt(ctx context.Context, tx pgx.Tx, l jobs.Lease) (jobs.
 // storedTarget reads (share lock) the verified stored binding.
 func storedTarget(ctx context.Context, tx pgx.Tx, job jobs.Job) (coreattr.Target, error) {
 	t := coreattr.Target{Ref: corecontent.RevisionRef{AssetID: job.AssetID, Revision: job.AssetRevision, Generation: job.AssetGeneration}}
+	src,gen,err:=nativeSourceForAsset(ctx,tx,job.AssetID,job.AssetRevision)
+	if err!=nil{return coreattr.Target{},err}
+	if src!=nil{
+		if gen!=job.AssetGeneration{return coreattr.Target{},jobs.ErrInputInvalidated}
+		sum,_:=hex.DecodeString(src.SHA256)
+		copy(t.Ref.StoredSHA256[:],sum)
+		t.Native,t.PostID,t.StoredSize=true,src.PostID,src.FileSize
+		return t,nil
+	}
 	var state string
 	var sum []byte
 	var size *int64
 	var instance string
-	err := tx.QueryRow(ctx, `
+	err = tx.QueryRow(ctx, `
 		SELECT s.state, s.booru_instance_id, coalesce(p.external_post_id, 0), s.stored_sha256, s.stored_size
 		FROM asset_storage s LEFT JOIN booru_posts p ON p.id = s.booru_post_id
 		WHERE s.asset_id = $1 AND s.asset_revision = $2
@@ -83,8 +93,16 @@ func storedTarget(ctx context.Context, tx pgx.Tx, job jobs.Job) (coreattr.Target
 // StoredRevision implements corecontent.RevisionReader (outside any attempt).
 func (s *AttributesStore) StoredRevision(ctx context.Context, assetID string, revision int) (corecontent.RevisionRef, error) {
 	ref := corecontent.RevisionRef{AssetID: assetID, Revision: revision}
+	src,gen,err:=nativeSourceForAsset(ctx,s.pool,assetID,revision)
+	if err!=nil{return corecontent.RevisionRef{},err}
+	if src!=nil{
+		sum,_:=hex.DecodeString(src.SHA256)
+		copy(ref.StoredSHA256[:],sum)
+		ref.Generation=gen
+		return ref,nil
+	}
 	var sum []byte
-	err := s.pool.QueryRow(ctx, `
+	err = s.pool.QueryRow(ctx, `
 		SELECT a.generation, s.stored_sha256 FROM asset_storage s
 		JOIN assets a ON a.id = s.asset_id
 		JOIN asset_revisions r ON r.asset_id = s.asset_id AND r.revision = s.asset_revision

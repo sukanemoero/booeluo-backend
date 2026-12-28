@@ -18,6 +18,7 @@ type Target struct {
 	Instance   booru.InstanceID
 	PostID     int64
 	StoredSize int64
+	Native bool
 }
 
 // Result is what one attributes attempt commits.

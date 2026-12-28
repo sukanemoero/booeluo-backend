@@ -26,18 +26,31 @@ type StoredRevision struct {
 	MediaType   string
 	Transformed bool
 	BooruPostID string
+	NativePostID int64
 }
 
 // Output is the JSON object recorded as the verify_stored step result.
 func (r StoredRevision) Output() (json.RawMessage, error) {
-	return json.Marshal(map[string]any{
+	out:=map[string]any{
 		"asset_id": r.Ref.AssetID, "asset_revision": r.Ref.Revision, "asset_generation": r.Ref.Generation,
 		"stored_sha256": hex.EncodeToString(r.Ref.StoredSHA256[:]), "stored_size": r.StoredSize,
-		"media_type": r.MediaType, "transformed": r.Transformed, "booru_post_id": r.BooruPostID,
-	})
+		"media_type": r.MediaType, "transformed": r.Transformed,
+	}
+	if r.NativePostID>0{out["core_post_id"]=r.NativePostID}else{out["booru_post_id"]=r.BooruPostID}
+	return json.Marshal(out)
 }
 
 func storedRevision(ctx context.Context, tx pgx.Tx, job jobs.Job, lock bool) (StoredRevision, error) {
+	src,gen,err:=nativeSourceForAsset(ctx,tx,job.AssetID,job.AssetRevision)
+	if err!=nil{return StoredRevision{},err}
+	if src!=nil{
+		if gen!=job.AssetGeneration{return StoredRevision{},jobs.ErrInputInvalidated}
+		r:=StoredRevision{Ref:corecontent.RevisionRef{AssetID:job.AssetID,Revision:job.AssetRevision,Generation:gen},
+			StoredSize:src.FileSize,MediaType:src.ContentType,NativePostID:src.PostID}
+		sum,_:=hex.DecodeString(src.SHA256)
+		copy(r.Ref.StoredSHA256[:],sum)
+		return r,nil
+	}
 	q := `SELECT s.state, s.stored_sha256, coalesce(s.stored_size, 0), s.media_type, coalesce(s.transformed, false),
 		       coalesce(s.booru_post_id::text, ''), a.generation
 		FROM asset_storage s JOIN assets a ON a.id = s.asset_id
@@ -48,7 +61,7 @@ func storedRevision(ctx context.Context, tx pgx.Tx, job jobs.Job, lock bool) (St
 	var state string
 	var sum []byte
 	r := StoredRevision{Ref: corecontent.RevisionRef{AssetID: job.AssetID, Revision: job.AssetRevision}}
-	err := tx.QueryRow(ctx, q, job.AssetID, job.AssetRevision).Scan(&state, &sum, &r.StoredSize, &r.MediaType,
+	err = tx.QueryRow(ctx, q, job.AssetID, job.AssetRevision).Scan(&state, &sum, &r.StoredSize, &r.MediaType,
 		&r.Transformed, &r.BooruPostID, &r.Ref.Generation)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return StoredRevision{}, fmt.Errorf("%w: no storage record", ErrNotStored)

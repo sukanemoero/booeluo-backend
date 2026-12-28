@@ -3,6 +3,7 @@ package postgres
 import (
 	"bytes"
 	"context"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"slices"
@@ -302,8 +303,14 @@ func lockStoredRevision(ctx context.Context, tx pgx.Tx, ref corecontent.Revision
 	if lifecycle != "active" || gen != ref.Generation {
 		return fmt.Errorf("%w: asset is %s at generation %d", jobs.ErrInputInvalidated, lifecycle, gen)
 	}
+	src,current,err:=nativeSourceForAsset(ctx,tx,ref.AssetID,ref.Revision)
+	if err!=nil{return err}
+	if src!=nil{
+		if current!=ref.Generation||src.SHA256!=hex.EncodeToString(ref.StoredSHA256[:]){return jobs.ErrInputInvalidated}
+		return nil
+	}
 	var ok bool
-	err := tx.QueryRow(ctx, `
+	err = tx.QueryRow(ctx, `
 		SELECT s.state = 'stored' AND s.stored_sha256 = $3 AND r.lifecycle = 'active'
 		FROM asset_storage s JOIN asset_revisions r ON r.asset_id = s.asset_id AND r.revision = s.asset_revision
 		WHERE s.asset_id = $1 AND s.asset_revision = $2`, ref.AssetID, ref.Revision, ref.StoredSHA256[:]).Scan(&ok)

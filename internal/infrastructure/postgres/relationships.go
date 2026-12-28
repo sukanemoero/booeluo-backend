@@ -28,7 +28,14 @@ func commitImageRelationships(ctx context.Context,tx pgx.Tx,job jobs.Job,st jobs
 	if err:=fp.Validate();err!=nil{return err}
 	if fp.Width!=m.OrientedWidth||fp.Height!=m.OrientedHeight{return jobs.ErrInvalidArgument}
 	var owner,media string
-	if err:=tx.QueryRow(ctx,`SELECT a.owner_principal,s.media_type FROM assets a JOIN asset_storage s ON s.asset_id=a.id AND s.asset_revision=$2 WHERE a.id=$1`,job.AssetID,job.AssetRevision).Scan(&owner,&media);err!=nil{return err}
+	src,_,err:=nativeSourceForAsset(ctx,tx,job.AssetID,job.AssetRevision)
+	if err!=nil{return err}
+	if src!=nil{
+		if err:=tx.QueryRow(ctx,"SELECT owner_principal FROM assets WHERE id=$1",job.AssetID).Scan(&owner);err!=nil{return err}
+		media=src.ContentType
+	}else{
+		if err:=tx.QueryRow(ctx,`SELECT a.owner_principal,s.media_type FROM assets a JOIN asset_storage s ON s.asset_id=a.id AND s.asset_revision=$2 WHERE a.id=$1`,job.AssetID,job.AssetRevision).Scan(&owner,&media);err!=nil{return err}
+	}
 	if _,err:=tx.Exec(ctx,`SELECT pg_advisory_xact_lock(hashtextextended('image-relations:' || $1,0))`,owner);err!=nil{return err}
 	data,err:=json.Marshal(fp);if err!=nil{return err}
 	if _,err:=tx.Exec(ctx,`INSERT INTO image_fingerprints(asset_id,revision,generation,source_sha256,algorithm,pixel_sha256,bands,payload,job_id,step_id)
@@ -36,6 +43,8 @@ func commitImageRelationships(ctx context.Context,tx pgx.Tx,job jobs.Job,st jobs
 	var saved []byte
 	if err:=tx.QueryRow(ctx,`SELECT payload FROM image_fingerprints WHERE asset_id=$1 AND revision=$2 AND generation=$3 AND algorithm=$4`,job.AssetID,job.AssetRevision,job.AssetGeneration,fp.Algorithm).Scan(&saved);err!=nil{return err}
 	if err:=json.Unmarshal(saved,&fp);err!=nil{return err};if err:=fp.Validate();err!=nil{return err}
+	// Native candidate matching awaits live visibility in retrieval.
+	if src!=nil{return nil}
 	rows,err:=tx.Query(ctx,`SELECT f.asset_id::text,f.revision,f.generation,s.media_type,f.payload
 		FROM image_fingerprints f JOIN assets a ON a.id=f.asset_id AND a.current_revision=f.revision AND a.generation=f.generation
 		JOIN asset_revisions r ON r.asset_id=a.id AND r.revision=a.current_revision

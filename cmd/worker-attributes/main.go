@@ -22,6 +22,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"encoding/hex"
 	"errors"
 	"flag"
 	"fmt"
@@ -41,6 +42,9 @@ import (
 	"github.com/sukanemoero/booeluo-backend/internal/core/lifecycle"
 	"github.com/sukanemoero/booeluo-backend/internal/core/logging"
 	"github.com/sukanemoero/booeluo-backend/internal/infrastructure/artifactfs"
+	"github.com/sukanemoero/booeluo-backend/internal/infrastructure/coreclient"
+	"github.com/sukanemoero/booeluo-backend/internal/infrastructure/peertls"
+	"github.com/sukanemoero/booeluo-backend/internal/core/federation"
 	"github.com/sukanemoero/booeluo-backend/internal/infrastructure/imagebox"
 	"github.com/sukanemoero/booeluo-backend/internal/infrastructure/imaging"
 	"github.com/sukanemoero/booeluo-backend/internal/infrastructure/moebooru"
@@ -256,6 +260,26 @@ func serve(ctx context.Context, cfg *config.Config, log *slog.Logger) (err error
 	}
 	log.Info("isolated image decoder ready", "namespaces", iso.Namespaces, "network_up", iso.NetworkUp, "rlimits", iso.Rlimits)
 	ho := attributes.Options{Policy: attributes.DefaultPolicy(), MaxInputBytes: w.MaxInputBytes, Logger: log}
+	if cfg.Federation.Core.Enabled {
+		c:=cfg.Federation.Core
+		core,err:=coreclient.New(coreclient.Config{BaseURL:c.BaseURL,Transport:peertls.Config{
+			Mode:c.Transport.TransportMode(),ProxyURL:c.Transport.ProxyURL,CAFile:c.Transport.CAFile,
+			CertFile:c.Transport.CertFile,KeyFile:c.Transport.KeyFile,ServerName:c.Transport.ServerName}})
+		if err!=nil{return fmt.Errorf("native Core reader: %w",err)}
+		snapshots:=postgres.NewCoreSnapshotStore(pool)
+		ho.ReadNative=func(ctx context.Context,job jobs.Job,tgt attributes.Target)([]byte,error){
+			src,err:=snapshots.NativeMediaForJob(ctx,job.ID)
+			if err!=nil{return nil,err}
+			if src==nil||src.PostID!=tgt.PostID||src.FileSize!=tgt.StoredSize||src.SHA256!=hex.EncodeToString(tgt.Ref.StoredSHA256[:]){
+				return nil,jobs.ErrInputInvalidated
+			}
+			data,err:=core.OpenNativeJobOriginal(ctx,job.ID,*src,w.MaxInputBytes)
+			if errors.Is(err,federation.ErrUnauthorized)||errors.Is(err,federation.ErrForbidden)||errors.Is(err,federation.ErrRevisionOrResourceNotFound)||errors.Is(err,federation.ErrRevisionChanged){
+				return nil,jobs.ErrInputInvalidated
+			}
+			return data,err
+		}
+	}
 	var arts *artifactfs.Store
 	if root := cfg.Attributes.ArtifactRoot; root != "" {
 		if err := config.CheckDir("attributes.artifact_root", root, "a writable volume for image derivatives"); err != nil {
