@@ -368,6 +368,15 @@ func crossRoleErrors(c *Config) []error {
 	return errs
 }
 
+// CoreNativeOnlyWorker selects the existing worker role's Core-native
+// runtime without a legacy Booru client. Standalone and explicitly enabled
+// Booru deployments retain their original validation and runtime.
+func(c *Config) CoreNativeOnlyWorker()bool{
+    if !c.Federation.IsIntegrated()||!c.Federation.Core.Enabled||c.Booru.Enabled{return false}
+    for _,d:=range c.extra{if d==DependencyBooru{return false}}
+    return c.Role==RoleWorkerAttributes||c.Role==RoleWorkerIngestion
+}
+
 // Requires reports whether this configuration resolved and validated
 // dependency d, either because the role requires it or because the caller
 // asked for it explicitly.
@@ -813,7 +822,7 @@ func (c *Config) Validate() error {
 	if c.Requires(DependencyPostgres) {
 		errs = append(errs, c.Postgres.validate()...)
 	}
-	if c.Requires(DependencyBooru) {
+	if c.Requires(DependencyBooru) && !c.CoreNativeOnlyWorker() {
 		errs = append(errs, c.Booru.validateClient()...)
 	}
 	if c.Requires(DependencyNATS) {
@@ -839,7 +848,7 @@ func (c *Config) Validate() error {
 	}
 	if c.Role == RoleWorkerIngestion {
 		errs = append(errs, c.validateIngestion()...)
-		errs = append(errs, c.Security.validateGate()...)
+		if !c.CoreNativeOnlyWorker(){errs = append(errs, c.Security.validateGate()...)}
 	}
 	if c.Role == RoleWorkerAttributes {
 		errs = append(errs, c.validateAttributes()...)

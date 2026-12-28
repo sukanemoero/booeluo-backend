@@ -172,13 +172,13 @@ func checkSettings(cfg *config.Config) error {
 	if need := w.DrainDeadline + 2*w.StoreTimeout; cfg.Shutdown.Timeout <= need {
 		return fmt.Errorf("shutdown.timeout %s must exceed attributes.worker.drain_deadline + 2 x attributes.worker.store_timeout (%s)", cfg.Shutdown.Timeout, need)
 	}
-	if !cfg.Booru.Enabled {
+	if !cfg.Booru.Enabled && !cfg.CoreNativeOnlyWorker() {
 		return errors.New("booru.enabled must be true for worker-attributes")
 	}
 	// One attempt reads the stored binding, the post and its original
 	// (request timeout each), measures and derives in the child (decoder
 	// timeout each) and commits.
-	if need := 2*cfg.Booru.HTTP.RequestTimeout + 2*cfg.Security.Decoder.Timeout + 2*w.StoreTimeout; w.HandlerTimeout <= need {
+	if need := 2*cfg.Booru.HTTP.RequestTimeout + 2*cfg.Security.Decoder.Timeout + 2*w.StoreTimeout; cfg.Booru.Enabled && w.HandlerTimeout <= need {
 		return fmt.Errorf("attributes.worker.handler_timeout %s must exceed 2 x booru.http.request_timeout + 2 x security.decoder.timeout + 2 x store_timeout (%s)",
 			w.HandlerTimeout, need)
 	}
@@ -213,11 +213,14 @@ func serve(ctx context.Context, cfg *config.Config, log *slog.Logger) (err error
 		}
 	}()
 
-	client, err := moebooru.New(cfg.Booru)
-	if err != nil {
-		return err
+	var client *moebooru.Client
+	var legacy attributes.Booru
+	if cfg.Booru.Enabled {
+		client,err=moebooru.New(cfg.Booru)
+		if err!=nil{return err}
+		defer client.Close()
+		legacy=client
 	}
-	defer client.Close()
 
 	pc, err := postgres.PoolConfig(cfg.Postgres, "booeluo-worker-attributes")
 	if err != nil {
@@ -294,7 +297,7 @@ func serve(ctx context.Context, cfg *config.Config, log *slog.Logger) (err error
 		selector := analysisprep.Selector{Get: postgres.NewProfileStore(pool).Get}
 		ho.SelectProfiles = selector.Whole
 	}
-	h, err := attributes.New(store, client, box, ho)
+	h, err := attributes.New(store, legacy, box, ho)
 	if err != nil {
 		return err
 	}
@@ -330,7 +333,7 @@ func serve(ctx context.Context, cfg *config.Config, log *slog.Logger) (err error
 	// re-reads the verified stored original, crops the region in the
 	// isolated decoder and stores the crop (local only, nothing is sent;
 	// region embedding is not enabled). It needs the artifact root.
-	if arts != nil {
+	if arts != nil && client!=nil {
 		rart, err := regionAnalyzeRuntime(startCtx, pool, conn, client, box, arts, w.MaxInputBytes, opts, log)
 		if err != nil {
 			return err
@@ -338,7 +341,7 @@ func serve(ctx context.Context, cfg *config.Config, log *slog.Logger) (err error
 		tasks = append(tasks, lifecycle.Task{Name: "region-analyze-runtime", Run: rart.Run})
 		progress = append(progress, corehealth.Progress("region_analyze_slots", rart.OldestSlotProgress, workerLiveness(w), nil))
 	} else {
-		log.Warn("region_analyze is not served: attributes.artifact_root is not set")
+		log.Info("legacy region_analyze is not served", "artifact_root_configured",arts!=nil,"legacy_booru_enabled",client!=nil)
 	}
 	schema, err := postgres.NewSchemaCheck(pool, cfg.Postgres.Schema)
 	if err != nil {
@@ -349,8 +352,8 @@ func serve(ctx context.Context, cfg *config.Config, log *slog.Logger) (err error
 		{Checker: schema, Required: true},
 		{Checker: natsjs.NewConnectionCheck(conn), Required: true},
 		{Checker: natsjs.NewTopologyCheck(conn, natsjs.DefaultTopology()), Required: true},
-		{Checker: booruCheck(client), Required: false},
 	}
+	if client!=nil{ready=append(ready,corehealth.Registration{Checker:booruCheck(client),Required:false})}
 	liveAgg, readyAgg, err := health.RoleAggregators(log, progress, ready)
 	if err != nil {
 		return err

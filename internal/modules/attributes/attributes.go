@@ -114,8 +114,8 @@ type Handler struct {
 
 // New returns a Handler.
 func New(store Store, client Booru, dec Decoder, o Options) (*Handler, error) {
-	if store == nil || client == nil || dec == nil {
-		return nil, errors.New("attributes: store, booru client and decoder are required")
+	if store == nil || (client == nil && o.ReadNative==nil) || dec == nil {
+		return nil, errors.New("attributes: store, original reader and decoder are required")
 	}
 	if err := o.Policy.Validate(); err != nil {
 		return nil, err
@@ -174,6 +174,7 @@ func (h *Handler) Handle(ctx context.Context, t worker.Task) (worker.Commit, err
 			return nil,worker.Permanent(CodeStoredMismatch,"native original does not match its pin",nil)
 		}
 	} else {
+		if h.client==nil{return nil,worker.Permanent("legacy_reader_unavailable","legacy Booru original reader is disabled",nil)}
 		if tgt.Instance != h.client.Instance() {
 			return nil, failure(jobs.CategoryPermanent, jobs.ClassDataIntegrity, CodePostMissing, "the stored binding names another Booru instance", nil)
 		}

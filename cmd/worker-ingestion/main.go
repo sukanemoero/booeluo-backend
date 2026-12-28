@@ -197,19 +197,19 @@ func checkSettings(cfg *config.Config) error {
 	if need := w.DrainDeadline + 2*w.StoreTimeout; cfg.Shutdown.Timeout <= need {
 		return fmt.Errorf("shutdown.timeout %s must exceed ingestion.worker.drain_deadline + 2 x ingestion.worker.store_timeout (%s)", cfg.Shutdown.Timeout, need)
 	}
-	if w.StagingRoot == "" {
+	if w.StagingRoot == "" && !cfg.CoreNativeOnlyWorker() {
 		return errors.New("ingestion.worker.staging_root is required")
 	}
 	if cfg.Ingestion.VisibilityWindow <= 0 || cfg.Ingestion.MaxSends < 1 {
 		return errors.New("ingestion.visibility_window and ingestion.max_sends must be positive")
 	}
-	if !cfg.Booru.Enabled {
+	if !cfg.Booru.Enabled && !cfg.CoreNativeOnlyWorker() {
 		return errors.New("booru.enabled must be true for worker-ingestion")
 	}
 	// One attempt may run a full-length upload and then read the post and
 	// its original back (each read bounded by the request timeout).
 	// ... and before that the security gate (scan + isolated decode).
-	if h := cfg.Booru.HTTP; w.HandlerTimeout <= h.UploadTimeout+h.RequestTimeout+gateBudget(cfg.Security) {
+	if h := cfg.Booru.HTTP; cfg.Booru.Enabled && w.HandlerTimeout <= h.UploadTimeout+h.RequestTimeout+gateBudget(cfg.Security) {
 		return fmt.Errorf("ingestion.worker.handler_timeout %s must exceed booru.http.upload_timeout + booru.http.request_timeout + the security gate budget (%s)",
 			w.HandlerTimeout, h.UploadTimeout+h.RequestTimeout+gateBudget(cfg.Security))
 	}
@@ -244,6 +244,11 @@ func serve(ctx context.Context, cfg *config.Config, log *slog.Logger) (err error
 			err = nil
 		}
 	}()
+
+	if cfg.CoreNativeOnlyWorker(){
+		err=serveNativeVerify(ctx,startCtx,cfg,log,opts,instanceID,func(){running=true})
+		return err
+	}
 
 	if err := config.CheckDir("ingestion.worker.staging_root", w.StagingRoot, "the api role's upload staging volume (read-only)"); err != nil {
 		return fmt.Errorf("open staging root: %w", err)

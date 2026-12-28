@@ -169,7 +169,10 @@ func (c IngestionConfig) validate() []error {
 // settings of other sections it depends on (shutdown budget, connection
 // pool), exactly like the embedding worker's rules.
 func (c *Config) validateIngestion() []error {
-	errs := c.Ingestion.validate()
+	settings:=c.Ingestion
+	// The verify-only runtime never opens an upload staging directory.
+	if c.CoreNativeOnlyWorker(){settings.Worker.StagingRoot=DefaultWorkerFixtureRoot}
+	errs := settings.validate()
 	add := func(format string, args ...any) { errs = append(errs, fmt.Errorf(format, args...)) }
 	w := c.Ingestion.Worker
 	if w.DrainDeadline > 0 && w.StoreTimeout > 0 && c.Shutdown.Timeout <= w.DrainDeadline+2*w.StoreTimeout {
