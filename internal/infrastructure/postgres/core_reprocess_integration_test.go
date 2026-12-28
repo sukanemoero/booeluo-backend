@@ -50,7 +50,7 @@ func TestIntegrationCoreReprocessAdmission(t *testing.T) {
         EffectiveBindings: []federation.EffectiveBinding{{Role: "embedding", ModelRevisionID: model}},
     }
     receipt := federation.StoredSnapshot{JobID: id, CoreResourceID: 3, CoreRevisionID: 30, SnapshotID: snap.SnapshotID, SubjectIssuer: issuer, SubjectID: subject, GrantJTI: "core-admission-test", WorkloadIdentity: "spiffe://security.example.internal/workload/backend", Snapshot: snap}
-    pr := jobs.Profile{ID: "core-" + strings.Repeat("a", 56), Capability: jobs.CapabilityEmbedding, Provider: "openrouter", Model: "google/demo", ModelRevision: "20", Connection: "core-conn-1", Dimension: 1536, PreprocessingFingerprint: "remote-whole-1536", ContractVersion: "openrouter-embeddings.v1", Params: "{}"}
+    pr := jobs.Profile{ID: "core-" + strings.Repeat("a", 56), Capability: jobs.CapabilityEmbedding, Provider: "openrouter", Model: "google/demo", ModelRevision: "20", Connection: "core-conn-1", Dimension: 1536, PreprocessingFingerprint: "remote-whole-1536", ContractVersion: "openrouter-embeddings.v1", Params: `{"core_connection_revision_id":10,"core_model_revision_id":20,"core_root_resource_id":3,"core_root_revision_id":30}`}
     space := vectors.Space{ID: pr.ID, Dimension: pr.Dimension, Metric: vectors.Cosine, Normalization: vectors.NormNone, Description: "synthetic"}
     member := vectors.Member{SpaceID: space.ID, ProfileID: pr.ID, Role: vectors.RoleBoth, Scopes: []vectors.InputScope{vectors.ScopeFull, vectors.ScopeText}}
     version, _ := jobs.ReprocessVersion(req.Target)
@@ -116,4 +116,32 @@ func TestIntegrationCoreReprocessAdmission(t *testing.T) {
     foreign.Principal = "another-user"
     _, _, err = f.jobs.CreateCoreReprocess(ctx, foreign, prepared)
     wantErr(t, err, jobs.ErrNotFound)
+    // Observation comes from the exact immutable execution profile and the
+    // caller's own job, not merely a matching model name or connection.
+    diagnostics:=NewCoreRuntimeStatusStore(f.pool)
+    graph:=federation.RuntimeContext{ResourceID:1,RevisionID:10,Kind:"connection"}
+    observed,err:=diagnostics.Observe(ctx,owner,graph)
+    if err!=nil||observed.State!="not_observed"{t.Fatalf("initial observation: %+v %v",observed,err)}
+    steps,err=f.jobs.Steps(ctx,job.ID);if err!=nil{t.Fatal(err)}
+    var providerStep string
+    for _,step:=range steps{if step.ProfileID==pr.ID{providerStep=step.ID;break}}
+    if providerStep==""{t.Fatal("missing fixture provider step")}
+    requestStore:=NewProviderRequestStore(f.pool)
+    rec:=budget.RequestRecord{Capability:jobs.CapabilityEmbedding,RequestClass:"embedding.image",Connection:pr.Connection,
+        Dialect:"openrouter",ProfileID:pr.ID,Model:pr.Model,LogicalID:"diagnostic-fixture",LedgerAttempt:1,
+        ReservationRef:"diagnostic-fixture-reservation",EstimatedUSD:"0.001",ReservedUSD:"0.001",
+        InputDigest:sha256.Sum256([]byte("fixture")),JobID:job.ID,StepID:providerStep,Attempt:1,FencingToken:1}
+    rid,err:=requestStore.Begin(ctx,rec);if err!=nil{t.Fatal(err)}
+    if err=requestStore.Finish(ctx,rid,budget.RequestResult{State:budget.StateFailed,HTTPStatus:401,FailureClass:jobs.ClassBlockedAuthPaymentConfig,ErrorCode:"auth",CostStatus:budget.CostNone,Settlement:"failed"});err!=nil{t.Fatal(err)}
+    observed,err=diagnostics.Observe(ctx,owner,graph)
+    if err!=nil||observed.State!="failed"||observed.HTTPStatus!=401||observed.ObservedAt==nil{t.Fatalf("exact observation: %+v %v",observed,err)}
+    for _,other:=range []struct{principal string;revision int64}{{"foreign",10},{owner,11}}{
+        graph.RevisionID=other.revision
+        observed,err=diagnostics.Observe(ctx,other.principal,graph)
+        if err!=nil||observed.State!="not_observed"{t.Fatalf("foreign/stale observation: %+v %v",observed,err)}
+    }
+    state,err:=diagnostics.BudgetPresence(ctx,1)
+    if err!=nil||state!="configured"{t.Fatalf("budget presence: %s %v",state,err)}
+    state,err=diagnostics.BudgetPresence(ctx,999)
+    if err!=nil||state!="missing"{t.Fatalf("missing budget: %s %v",state,err)}
 }
