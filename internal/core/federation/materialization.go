@@ -19,4 +19,5 @@ type PreparedReprocess struct {
 	Snapshot StoredSnapshot
 	Plan jobs.Plan
 	Bindings []MaterializedBinding
+	NativeSource *NativeMediaSource
 }

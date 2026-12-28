@@ -52,7 +52,7 @@ func(s *JobStore)ReserveCoreReprocess(ctx context.Context,req jobs.ReprocessRequ
 			return nil
 		}
 		if !errors.Is(jerr,jobs.ErrNotFound){return jerr}
-		if _,_,err:=lockReprocessAsset(ctx,tx,req);err!=nil{return err}
+		if _,_,err:=lockReprocessAsset(ctx,tx,req,true);err!=nil{return err}
 		if err:=requireCoreTransfer(ctx,tx,req.AssetID);err!=nil{return err}
 		if len(old)>0{return nil}
 		_,err=tx.Exec(ctx,`INSERT INTO core_reprocess_intents(job_id,intent_hash,core_resource_id,core_revision_id)
@@ -88,6 +88,12 @@ func(p CorePreparedReprocess)validate(req jobs.ReprocessRequest)(string,error){
 }
 
 func(p CorePreparedReprocess)materialize(ctx context.Context,tx pgx.Tx,req jobs.ReprocessRequest,plan jobs.Plan)error{
+	source,gen,err:=nativeSourceForAsset(ctx,tx,req.AssetID,req.Revision)
+	if err!=nil{return err}
+	if gen!=req.Generation || (source==nil)!=(p.NativeSource==nil) ||
+		source!=nil && (!source.Same(*p.NativeSource)||!jobs.CoreNativeProfileTarget(req.Target)){
+		return jobs.ErrInputInvalidated
+	}
 	raw,err:=json.Marshal(p.Snapshot.Snapshot)
 	if err!=nil{return err}
 	s:=p.Snapshot

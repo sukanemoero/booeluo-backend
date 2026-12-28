@@ -247,6 +247,7 @@ type CoreCapabilities struct {
 	RegistrySnapshots       bool   `json:"registry_snapshots"`
 	ServiceDelegation       bool   `json:"service_delegation"`
 	Ingestion               bool   `json:"ingestion"`
+	NativeExecutionMedia bool `json:"native_execution_media"`
 }
 
 // Parameters matches Core OpenAPI components.schemas.Parameters.

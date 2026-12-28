@@ -55,6 +55,17 @@ func CoreProfileTarget(target string) bool {
 	return false
 }
 
+// CoreNativeProfileTarget enables only plans whose complete prerequisite
+// and result paths support native originals. Whole-image indexing remains
+// disabled until native visibility is integrated into similarity search.
+func CoreNativeProfileTarget(target string) bool {
+	switch target {
+	case P2VisionStep, P2ContentRatingStep, P2EmbedSemanticStep, P2EmbedAffectiveStep, P2EmbedSubjectStep, P2EmbedEnrichedStep:
+		return true
+	}
+	return false
+}
+
 func (r ReprocessRequest) CoreIntentHash(resourceID, revisionID int64) [32]byte {
 	h := r.IntentHash()
 	return RequestHash("core-profile-apply.v1", string(h[:]), strconv.FormatInt(resourceID, 10), strconv.FormatInt(revisionID, 10))

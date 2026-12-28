@@ -25,6 +25,11 @@ func(s *Server)coreProfileApplyEnabled()bool{
 		s.st.ExecutionCoordinator!=nil && s.st.CoreProfileCompiler!=nil && s.st.CoreProfileAuthorize!=nil
 }
 
+func(s *Server)nativeMediaExecutionEnabled(ctx context.Context)bool{
+	return s.coreProfileApplyEnabled() && s.st.NativeMediaForAsset!=nil && s.st.NativeMediaBinder!=nil &&
+		s.st.NativeMediaAvailable!=nil && s.st.NativeMediaAvailable(ctx)
+}
+
 type profileApplyBody struct{
 	Capability string `json:"capability"`
 	Revision int `json:"expected_asset_revision"`
@@ -63,6 +68,16 @@ func(s *Server)applyCoreProfile(w http.ResponseWriter,r *http.Request,p *princip
 	old,replayed,err:=port.ReserveCoreReprocess(r.Context(),req,b.ResourceID,b.RevisionID)
 	if err!=nil{s.profileApplyError(w,r,err);return}
 	if replayed{s.replay(w,r,old);return}
+	var source *federation.NativeMediaSource
+	if s.st.NativeMediaForAsset!=nil {
+		source,err=s.st.NativeMediaForAsset(r.Context(),req)
+		if err!=nil{s.profileApplyError(w,r,err);return}
+	}
+	if source!=nil {
+		if !claims.HasScope("core.library.read"){s.writeError(w,r,errForbidden);return}
+		if !jobs.CoreNativeProfileTarget(req.Target){s.profileApplyError(w,r,jobs.ErrPlanSourceMismatch);return}
+		if !s.nativeMediaExecutionEnabled(r.Context()){s.profileApplyError(w,r,federation.ErrCoreUnavailable);return}
+	}
 	snap,err:=s.st.ExecutionCoordinator.AcquireSnapshot(r.Context(),execution.AcquireRequest{
 		JobID:jobs.CoreReprocessJobID(p.name,key),CoreResourceID:b.ResourceID,CoreRevisionID:b.RevisionID,SubjectToken:secrets.New(raw)})
 	if err!=nil{s.profileApplyError(w,r,err);return}
@@ -75,10 +90,17 @@ func(s *Server)applyCoreProfile(w http.ResponseWriter,r *http.Request,p *princip
 		s.profileApplyError(w,r,federation.ErrInvalidSnapshot);return
 	}
 	// Recovered receipts do not constitute live use permission.
-	if err:=s.st.CoreProfileAuthorize(r.Context(),snap);err!=nil{s.profileApplyError(w,r,err);return}
+	if source==nil {
+		if err:=s.st.CoreProfileAuthorize(r.Context(),snap);err!=nil{s.profileApplyError(w,r,err);return}
+	}
 	plan,bindings,err:=s.st.CoreProfileCompiler(snap,req.Target)
 	if err!=nil{s.writeError(w,r,newError(http.StatusUnprocessableEntity,"profile_incompatible","selected Profile cannot execute this capability with the supported adapter and deployment policy"));return}
-	job,created,err:=port.CreateCoreReprocess(r.Context(),req,federation.PreparedReprocess{Snapshot:snap,Plan:plan,Bindings:bindings})
+	if source!=nil {
+		// Binding is idempotent and revalidates both the human and the
+		// exact redeemed resource graph. No token is persisted.
+		if err:=s.st.NativeMediaBinder(r.Context(),snap,*source,secrets.New(raw));err!=nil{s.profileApplyError(w,r,err);return}
+	}
+	job,created,err:=port.CreateCoreReprocess(r.Context(),req,federation.PreparedReprocess{Snapshot:snap,Plan:plan,Bindings:bindings,NativeSource:source})
 	if err!=nil{s.profileApplyError(w,r,err);return}
 	if !created{s.replay(w,r,job);return}
 	w.Header().Set("Location",jobPath(job.ID))

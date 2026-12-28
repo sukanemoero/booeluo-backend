@@ -177,6 +177,9 @@ type Stores struct {
 	// authority check. Both must be configured to admit profile apply.
 	CoreProfileCompiler func(federation.StoredSnapshot,string)(jobs.Plan,[]federation.MaterializedBinding,error)
 	CoreProfileAuthorize func(context.Context,federation.StoredSnapshot)error
+	NativeMediaForAsset func(context.Context,jobs.ReprocessRequest)(*federation.NativeMediaSource,error)
+	NativeMediaBinder func(context.Context,federation.StoredSnapshot,federation.NativeMediaSource,secrets.Secret)error
+	NativeMediaAvailable func(context.Context)bool
 	// CoreMedia forwards Core v1.2 media ingestion / original read / additive
 	// tag writeback when Core v1.2 federation mode is enabled.
 	CoreMedia CoreMediaClient

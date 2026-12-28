@@ -64,7 +64,7 @@ func (s *JobStore) createReprocess(ctx context.Context, req jobs.ReprocessReques
 		if !errors.Is(err, jobs.ErrNotFound) {
 			return err
 		}
-		revision,generation,err:=lockReprocessAsset(ctx,tx,req)
+		revision,generation,err:=lockReprocessAsset(ctx,tx,req,prepared!=nil && prepared.NativeSource!=nil)
 		if err!=nil{return err}
 		plan, err := jobs.PlanWithBindings(version, req.Bindings.OrDefault())
 		if err != nil {
@@ -143,7 +143,7 @@ func (s *JobStore) createReprocess(ctx context.Context, req jobs.ReprocessReques
 }
 
 // Shared locked preflight used before redemption and again at admission.
-func lockReprocessAsset(ctx context.Context,tx pgx.Tx,req jobs.ReprocessRequest)(int,int64,error){
+func lockReprocessAsset(ctx context.Context,tx pgx.Tx,req jobs.ReprocessRequest,allowNative bool)(int,int64,error){
 	var revision int
 	var generation int64
 	var active, quarantined, deleting bool
@@ -165,15 +165,26 @@ func lockReprocessAsset(ctx context.Context,tx pgx.Tx,req jobs.ReprocessRequest)
 	if quarantined {
 		return 0,0,jobs.ErrQuarantined
 	}
-	if source != string(jobs.SourceStagedUpload) {
-		return 0,0,jobs.ErrPlanSourceMismatch
-	}
-	state, err := lockStorageRow(ctx, tx, req.AssetID, req.Revision)
-	if err != nil {
-		return 0,0,err
-	}
-	if state != "stored" {
-		return 0,0,jobs.ErrInputInvalidated
+	if source == string(jobs.SourceCoreNative) {
+		if !allowNative || req.Admin || !jobs.CoreNativeProfileTarget(req.Target) {
+			return 0,0,jobs.ErrPlanSourceMismatch
+		}
+		// Serialize admission for the same native asset even across different
+		// idempotency keys. No synthetic legacy storage row is created.
+		var link string
+		if err:=tx.QueryRow(ctx,"SELECT asset_id::text FROM core_native_media_links WHERE asset_id=$1 AND asset_revision=$2 FOR UPDATE",req.AssetID,req.Revision).Scan(&link);err!=nil{
+			return 0,0,wrapNotFound(err,"native media link")
+		}
+		src,gen,err:=nativeSourceForAsset(ctx,tx,req.AssetID,req.Revision)
+		if err!=nil{return 0,0,err}
+		if src==nil||gen!=generation{return 0,0,jobs.ErrInputInvalidated}
+	} else {
+		if source != string(jobs.SourceStagedUpload) {
+			return 0,0,jobs.ErrPlanSourceMismatch
+		}
+		state, err := lockStorageRow(ctx, tx, req.AssetID, req.Revision)
+		if err != nil {return 0,0,err}
+		if state != "stored" {return 0,0,jobs.ErrInputInvalidated}
 	}
 	var busy bool
 	// The aggregate job state may already be failed while a sibling
