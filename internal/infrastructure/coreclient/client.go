@@ -451,6 +451,8 @@ type AuthzCheckRequest struct {
 	SubjectID     string  `json:"subject_id"`
 	RevisionIDs   []int64 `json:"revision_ids"`
 	JobID         string  `json:"job_id"`
+	NativeSnapshotID string `json:"native_snapshot_id,omitempty"`
+	NativeSource *federation.NativeMediaSource `json:"native_source,omitempty"`
 }
 
 // AuthzCheckResponse is Core's authoritative revocation check response.
@@ -459,6 +461,7 @@ type AuthzCheckResponse struct {
 	Reason     string `json:"reason"`
 	CheckedAt  string `json:"checked_at"`
 	AuthzEpoch int64  `json:"authz_epoch"`
+	NativeSourceAuthorized bool `json:"native_source_authorized,omitempty"`
 }
 
 // AuthzEvent represents one row from Core's transactional core_authz_outbox.
@@ -502,6 +505,12 @@ func (c *Client) CheckExecutionAuthorization(ctx context.Context, reqBody AuthzC
 	var out AuthzCheckResponse
 	if err := json.Unmarshal(raw, &out); err != nil {
 		return AuthzCheckResponse{}, fmt.Errorf("%w: decode execution authorization: %v", federation.ErrCoreUnavailable, err)
+	}
+	// An older Core might ignore the new fields; never accept that as
+	// explicit native-media authorization.
+	if reqBody.NativeSource != nil && !out.NativeSourceAuthorized {
+		out.Authorized=false
+		out.Reason="native_media_authorization_missing"
 	}
 	return out, nil
 }

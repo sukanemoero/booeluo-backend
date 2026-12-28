@@ -77,3 +77,62 @@ func readNativeMediaLink(ctx context.Context,tx pgx.Tx,owner string,source feder
     out.Reason="native_worker_read_pending"
     return out,nil
 }
+
+// nativeSourceForAsset reads the immutable Core descriptor from the local
+// link. Nil means a non-native asset, not a missing native descriptor.
+// It does not claim live Core visibility or authorize provider transfer.
+func nativeSourceForAsset(ctx context.Context,q interface{QueryRow(context.Context,string,...any)pgx.Row},assetID string,revision int)(*federation.NativeMediaSource,int64,error){
+    var kind,active,owner string
+    var gen int64
+    err:=q.QueryRow(ctx,`SELECT a.source_type,a.lifecycle,a.generation,coalesce(a.owner_principal,'')
+        FROM assets a WHERE a.id=$1`,assetID).Scan(&kind,&active,&gen,&owner)
+    if err!=nil{return nil,0,wrapNotFound(err,"asset")}
+    if kind!=string(jobs.SourceCoreNative){return nil,gen,nil}
+    if active!="active"||!nativeOwner.MatchString(owner){return nil,0,jobs.ErrInputInvalidated}
+    src:=federation.NativeMediaSource{SchemaVersion:1}
+    var digest []byte
+    err=q.QueryRow(ctx,`SELECT l.post_id,l.ingestion_id::text,l.media_revision,r.sha256,l.md5,r.size_bytes,l.content_type,l.verified_at
+        FROM core_native_media_links l JOIN asset_revisions r ON r.asset_id=l.asset_id AND r.revision=l.asset_revision
+        JOIN assets a ON a.id=l.asset_id
+        WHERE l.asset_id=$1 AND l.asset_revision=$2 AND r.lifecycle='active' AND a.current_revision=l.asset_revision
+          AND NOT EXISTS(SELECT 1 FROM asset_integrity i WHERE i.asset_id=a.id AND (i.quarantined OR i.status<>'active'))
+          AND NOT EXISTS(SELECT 1 FROM deletion_intents d WHERE d.asset_id=a.id AND d.state='requested')`,assetID,revision).Scan(
+        &src.PostID,&src.IngestionID,&src.MediaRevision,&digest,&src.MD5,&src.FileSize,&src.ContentType,&src.VerifiedAt)
+    if errors.Is(err,pgx.ErrNoRows){return nil,0,jobs.ErrInputInvalidated}
+    if err!=nil{return nil,0,err}
+    src.SHA256=hex.EncodeToString(digest)
+    if src.Validate()!=nil{return nil,0,jobs.ErrInputInvalidated}
+    return &src,gen,nil
+}
+
+// NativeMediaForAsset is used only after owner-scoped admission preflight.
+// It rechecks the same generation; the subsequent job transaction verifies
+// the descriptor again under the asset/source locks.
+func(s *NativeMediaLinkStore)NativeMediaForAsset(ctx context.Context,req jobs.ReprocessRequest)(*federation.NativeMediaSource,error){
+    var owner string
+    if err:=s.pool.QueryRow(ctx,"SELECT coalesce(owner_principal,'') FROM assets WHERE id=$1",req.AssetID).Scan(&owner);err!=nil{return nil,wrapNotFound(err,"asset")}
+    if owner!=req.Principal{return nil,jobs.ErrNotFound}
+    src,gen,err:=nativeSourceForAsset(ctx,s.pool,req.AssetID,req.Revision)
+    if err!=nil{return nil,err}
+    if gen!=req.Generation{return nil,jobs.ErrInputInvalidated}
+    return src,nil
+}
+
+// NativeMediaForJob is part of the production dispatch gate: determine
+// the actual source from the admitted job, never from caller JSON. Test or
+// historical snapshots with no job do not imply native access; Core still
+// refuses a native binding when the expected native marker is absent.
+func(s *CoreSnapshotStore)NativeMediaForJob(ctx context.Context,jobID string)(*federation.NativeMediaSource,error){
+    if !jobs.ValidTraceID(jobID){return nil,nil}
+    var id,principal,owner string
+    var revision int
+    var gen int64
+    err:=s.pool.QueryRow(ctx,`SELECT j.asset_id::text,j.asset_revision,j.asset_generation,j.principal,coalesce(a.owner_principal,'')
+        FROM jobs j JOIN assets a ON a.id=j.asset_id WHERE j.id=$1`,jobID).Scan(&id,&revision,&gen,&principal,&owner)
+    if errors.Is(err,pgx.ErrNoRows){return nil,nil}
+    if err!=nil{return nil,err}
+    src,current,err:=nativeSourceForAsset(ctx,s.pool,id,revision)
+    if err!=nil{return nil,err}
+    if src!=nil&&(current!=gen||principal!=owner){return nil,jobs.ErrInputInvalidated}
+    return src,nil
+}

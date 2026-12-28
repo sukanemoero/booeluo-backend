@@ -82,16 +82,22 @@ func (g *DispatchGate) AuthorizeJobDispatch(ctx context.Context, jobID string) (
 		return federation.StoredSnapshot{}, fmt.Errorf("%w: snapshot has no revisions", ErrExecutionAuthorizationRevoked)
 	}
 
-	resp, err := g.checker.CheckExecutionAuthorization(ctx, coreclient.AuthzCheckRequest{
-		SubjectIssuer: snap.SubjectIssuer,
-		SubjectID:     snap.SubjectID,
-		RevisionIDs:   revIDs,
-		JobID:         jobID,
-	})
+	request:=coreclient.AuthzCheckRequest{
+		SubjectIssuer: snap.SubjectIssuer,SubjectID:snap.SubjectID,RevisionIDs:revIDs,JobID:jobID,
+	}
+	// The PostgreSQL snapshot store knows the job's exact native asset pin.
+	// An absent/mismatched local source cannot downgrade a native job to a
+	// registry-only grant; Core independently rejects a missing native marker.
+	if sources,ok:=g.store.(interface{NativeMediaForJob(context.Context,string)(*federation.NativeMediaSource,error)});ok{
+		src,err:=sources.NativeMediaForJob(ctx,jobID)
+		if err!=nil{return federation.StoredSnapshot{},ErrExecutionAuthorizationRevoked}
+		if src!=nil{request.NativeSource=src;request.NativeSnapshotID=snap.SnapshotID}
+	}
+	resp, err := g.checker.CheckExecutionAuthorization(ctx, request)
 	if err != nil {
 		return federation.StoredSnapshot{}, fmt.Errorf("%w: authority unavailable: %v", ErrExecutionAuthorizationRevoked, err)
 	}
-	if !resp.Authorized {
+	if !resp.Authorized || request.NativeSource!=nil&&!resp.NativeSourceAuthorized {
 		if g.canceler != nil {
 			_ = g.canceler.RequestCancel(ctx, jobID)
 		}
