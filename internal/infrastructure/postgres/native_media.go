@@ -28,7 +28,7 @@ func(s *NativeMediaLinkStore)ResolveNativeMedia(ctx context.Context,owner string
     var created bool
     err:=WithTx(ctx,s.pool,func(tx pgx.Tx)error{
         if create{
-            if _,err:=tx.Exec(ctx,`SELECT pg_advisory_xact_lock(hashtextextended('core-native-post:' || $1::text,0))`,source.PostID);err!=nil{return err}
+            if _,err:=tx.Exec(ctx,`SELECT pg_advisory_xact_lock(hashtextextended('core-native-post:' || ($1::bigint)::text,0))`,source.PostID);err!=nil{return err}
         }
         link,err:=readNativeMediaLink(ctx,tx,owner,source)
         if err==nil{out=link;return nil}
