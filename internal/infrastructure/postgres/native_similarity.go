@@ -53,7 +53,7 @@ func(s *NativeMediaLinkStore)NativeSimilarityCandidates(ctx context.Context,owne
         JOIN jobs j ON j.id=ev.job_id AND j.asset_id=a.id AND j.asset_revision=r.revision AND j.asset_generation=a.generation AND j.principal=a.owner_principal
         JOIN core_execution_snapshots cs ON cs.job_id=j.id::text AND cs.core_resource_id=$4 AND cs.core_revision_id=$5
         WHERE ev.space_id=$1 AND ev.profile_id=$1 AND ev.lifecycle='active' AND ev.input_scope='text'
-          AND ev.text_kind='snapshot' AND ev.artifact_id IS NULL
+          AND ev.text_kind='snapshot' AND ev.artifact_id IS NULL AND ev.subject_ref IS NULL
           AND a.owner_principal=$2 AND a.source_type='core_native' AND a.lifecycle='active'
           AND r.lifecycle='active' AND a.current_revision=r.revision AND ev.source_sha256=r.sha256 AND d.source_kind='core_native'
           AND ss.id=(SELECT sn.id FROM semantic_snapshots sn WHERE sn.asset_id=a.id AND sn.asset_revision=r.revision ORDER BY sn.snapshot_version DESC LIMIT 1)
