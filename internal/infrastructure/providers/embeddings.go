@@ -56,6 +56,7 @@ func NewEmbeddings(c *Client, cfg EmbeddingConfig) (*Embeddings, error) {
 	if cfg.Dimensions < 0 || cfg.Dimensions > jobs.MaxVectorDimension {
 		return nil, fmt.Errorf("embeddings: dimensions must be 0..%d", jobs.MaxVectorDimension)
 	}
+	if c.conn.Dialect==DialectOllamaNative&&cfg.InputType!=""{return nil,errors.New("embeddings: Ollama native does not support input_type")}
 	if cfg.InputType != "" && !slugRe.MatchString(cfg.InputType) {
 		return nil, errors.New("embeddings: input_type is invalid")
 	}
@@ -132,6 +133,7 @@ func (e *Embeddings) validate(req provider.EmbedRequest) error {
 			}
 		}
 	}
+	if e.c.conn.Dialect==DialectOllamaNative&&req.InputType!=""{return unsupported("input_type_unsupported","Ollama native does not support input_type")}
 	if req.InputType != "" && !slugRe.MatchString(req.InputType) {
 		return invalidInput("embedding_input_type_invalid", "input type is invalid", nil)
 	}

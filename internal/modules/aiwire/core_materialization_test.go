@@ -90,3 +90,28 @@ func TestCompileCoreReprocessPlanPinsProfiles(t *testing.T) {
 		t.Fatal("missing required binding accepted")
 	}
 }
+
+func TestCoreNativeOllamaCompilationAndCredentiallessLoopback(t *testing.T){
+    snap:=directMaterializationFixture()
+    snap.Snapshot.Revisions[0].CredentialVersion=0
+    snap.Snapshot.Revisions[0].Settings=json.RawMessage(`{"protocol":"http-json","endpoint":"http://127.0.0.1:11434","provider":"ollama","dialect":"ollama_native","capabilities":["vision","embeddings"]}`)
+    snap.Snapshot.Revisions[1].Settings=json.RawMessage(`{"model_code":"fixture:vision","capabilities":["vision"],"modalities":["text","image"],"max_output_tokens":1024,"preprocessing_version":"conditional-v2"}`)
+    snap.Snapshot.Revisions[2].Settings=json.RawMessage(`{"model_code":"fixture:embed","capabilities":["embeddings"],"modalities":["text"],"embedding_dimensions":1536}`)
+    if err:=snap.Snapshot.Validate();err!=nil{t.Fatal(err)}
+    refs,err:=snap.Snapshot.CredentialRefs();if err!=nil||len(refs)!=0{t.Fatalf("credential refs: %v %v",refs,err)}
+    pins,err:=snap.Snapshot.CredentialVersionPins();if err!=nil||len(pins)!=0{t.Fatalf("credential pins: %v %v",pins,err)}
+    for _,role:=range []string{"vision","content_rating","semantic"}{
+        m,err:=CompileCoreBinding(snap,role);if err!=nil{t.Fatalf("%s: %v",role,err)}
+        rb,err:=ResolveSnapshotBinding(snap,role,nil,&http.Client{},nil)
+        if err!=nil||rb.Profile.Fingerprint()!=m.Profile.Fingerprint()||!strings.Contains(m.Profile.Params,"ollama-native.v1"){t.Fatalf("native pin %s: %v",role,err)}
+    }
+    if _,err:=CompileCoreBinding(snap,"embedding");err==nil{t.Fatal("native image embedding accepted")}
+    for _,bad:=range []string{
+        `{"protocol":"http-json","endpoint":"http://192.0.2.1:11434","provider":"ollama","dialect":"ollama_native"}`,
+        `{"protocol":"http-json","endpoint":"http://127.0.0.1:11434","credential_ref":"security:key","provider":"ollama","dialect":"ollama_native"}`,
+        `{"protocol":"http-json","endpoint":"http://127.0.0.1:11434","tls_policy_ref":"security:key","provider":"ollama","dialect":"ollama_native"}`,
+    }{
+        snap.Snapshot.Revisions[0].Settings=json.RawMessage(bad)
+        if snap.Snapshot.Validate()==nil{t.Fatal("unsafe loopback snapshot accepted")}
+    }
+}

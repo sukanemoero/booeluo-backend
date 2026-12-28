@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"net/http"
 	"strconv"
+	"slices"
 	"strings"
 
 	"github.com/sukanemoero/booeluo-backend/internal/core/federation"
@@ -125,18 +126,13 @@ func resolveRegistryBinding(graph federation.RuntimeContext, role string, creds 
 		return nil, errors.New("aiwire: model_code is empty")
 	}
 
-	if d, exists := connSettings["dialect"]; exists && d != "openai_v1" {
-		return nil, errors.New("aiwire: selected API dialect has no snapshot adapter")
-	}
+	dialect,err:=coreDialect(connSettings)
+	if err!=nil{return nil,err}
 	if a, exists := connSettings["auth"]; exists && a != "bearer" {
 		return nil, errors.New("aiwire: selected authentication has no snapshot adapter")
 	}
 	if connSettings["enabled"] == false {
 		return nil, errors.New("aiwire: connection is disabled")
-	}
-	dialect := providers.DialectOpenAICompatible
-	if connSettings["provider"] == "openrouter" {
-		dialect = providers.DialectOpenRouter
 	}
 	routing, err := resolveCoreRouting(connSettings, modelSettings, dialect)
 	if err != nil {
@@ -211,6 +207,9 @@ func resolveRegistryBinding(graph federation.RuntimeContext, role string, creds 
 		topP = &value
 	}
 	caps := coreRequestCapabilities(connSettings, modelSettings)
+	if dialect==providers.DialectOllamaNative{
+		caps=slices.DeleteFunc(caps,func(c providers.Capability)bool{return c!=providers.CapVision&&c!=providers.CapEmbeddingText})
+	}
 	connName := fmt.Sprintf("core-conn-%d", connRev.ResourceID)
 	target, _ := connSettings["provider"].(string)
 	if target == "" || target == "openai_compatible" {
@@ -421,3 +420,16 @@ func BuildCoreRerankAdapter(b *ResolvedBinding) (*providers.Rerank, providers.Re
 }
 
 func _(_ context.Context) {}
+
+// The connection provider and dialect must agree. Ollama native supports
+// structured generation and text embeddings, never an assumed rerank/image
+// embedding protocol. OpenAI compatibility remains a distinct dialect.
+func coreDialect(settings map[string]any)(providers.Dialect,error){
+    if settings["dialect"]=="ollama_native" {
+        if settings["provider"]!="ollama"{return "",errors.New("aiwire: ollama_native requires provider ollama")}
+        return providers.DialectOllamaNative,nil
+    }
+    if d,exists:=settings["dialect"];exists&&d!="openai_v1"{return "",errors.New("aiwire: selected API dialect has no snapshot adapter")}
+    if settings["provider"]=="openrouter"{return providers.DialectOpenRouter,nil}
+    return providers.DialectOpenAICompatible,nil
+}

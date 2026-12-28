@@ -47,6 +47,8 @@ const (
 	// DialectOpenAICompatible is a plain OpenAI-shaped API (Groq, LiteLLM,
 	// Ollama /v1, vLLM, OpenAI, custom). It sends no routing object.
 	DialectOpenAICompatible Dialect = "openai_compatible"
+	// DialectOllamaNative uses non-streaming /api/chat and /api/embed.
+	DialectOllamaNative Dialect = "ollama_native"
 )
 
 // Targets are the named BYOP targets. A target only selects defaults
@@ -164,6 +166,10 @@ func (c Connection) withDefaults() Connection {
 	if c.MaxRequestBytes == 0 {
 		c.MaxRequestBytes = DefaultMaxRequestBytes
 	}
+	if c.Dialect==DialectOllamaNative {
+		if c.Paths.Chat==""{c.Paths.Chat="api/chat"}
+		if c.Paths.Embeddings==""{c.Paths.Embeddings="api/embed"}
+	}
 	if c.Paths.Chat == "" {
 		c.Paths.Chat = "chat/completions"
 	}
@@ -206,6 +212,10 @@ func (c Connection) problems(sending bool) []error {
 		if c.Target != "openrouter" {
 			bad("dialect openrouter requires target openrouter")
 		}
+	case DialectOllamaNative:
+		if c.Target!="ollama"{bad("ollama_native requires target ollama")}
+		if c.Paths.Chat!="api/chat"||c.Paths.Embeddings!="api/embed"{bad("ollama_native requires the native chat/embed paths")}
+		if u,e:=url.Parse(c.BaseURL);e==nil{last:=path.Base(strings.TrimSuffix(u.Path,"/"));if last=="api"||isVersionSegment(last){bad("ollama_native base_url must omit /api and /v1 suffixes")}}
 	case DialectOpenAICompatible:
 		if c.Target == "openrouter" {
 			bad("target openrouter must use dialect openrouter (routing restrictions)")
@@ -256,6 +266,7 @@ func (c Connection) problems(sending bool) []error {
 		bad("max_request_bytes out of range")
 	}
 	for _, cp := range c.Capabilities {
+		if c.Dialect==DialectOllamaNative&&cp!=CapVision&&cp!=CapEmbeddingText{bad("ollama_native does not implement capability %q",cp)}
 		if !oneOfCap(cp, allCaps) {
 			bad("unknown capability %q", cp)
 		}

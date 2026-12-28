@@ -490,6 +490,10 @@ func (s ExecutionSnapshot) CredentialRefs() ([]string, error) {
 		if err := json.Unmarshal(rev.Settings, &cs); err != nil {
 			return nil, fmt.Errorf("%w: connection settings: %v", ErrInvalidSnapshot, err)
 		}
+		if cs.Protocol=="http-json" {
+			if err:=ValidateRegistryConnection(rev);err!=nil{return nil,err}
+			continue
+		}
 		if _, err := ParseCredentialRef(cs.CredentialRef); err != nil {
 			return nil, err
 		}
@@ -513,6 +517,10 @@ func (s ExecutionSnapshot) CredentialVersionPins() (map[string]int, error) {
 		var cs ConnectionSettings
 		if err := json.Unmarshal(rev.Settings, &cs); err != nil {
 			return nil, fmt.Errorf("%w: connection settings: %v", ErrInvalidSnapshot, err)
+		}
+		if cs.Protocol=="http-json" {
+			if err:=ValidateRegistryConnection(rev);err!=nil{return nil,err}
+			continue
 		}
 		if _, err := ParseCredentialRef(cs.CredentialRef); err != nil {
 			return nil, err
@@ -640,6 +648,16 @@ func ValidateRegistryConnection(rev RegistryRevision) error {
 	}
 	if cs.CredentialVersion < 0 || rev.CredentialVersion < 0 {
 		return fmt.Errorf("%w: credential_version must be >= 1 when present", ErrInvalidSnapshot)
+	}
+	if cs.Protocol=="http-json" {
+		u,err:=url.Parse(cs.Endpoint)
+		if err!=nil||u.Scheme!="http"||u.Host==""||u.User!=nil||u.RawQuery!=""||u.Fragment!=""||u.ForceQuery||
+			(u.Hostname()!="localhost"&&u.Hostname()!="127.0.0.1"&&u.Hostname()!="::1")||cs.CredentialRef!=""||cs.CredentialVersion!=0||rev.CredentialVersion!=0 {
+			return fmt.Errorf("%w: HTTP requires an unauthenticated loopback endpoint",ErrInvalidSnapshot)
+		}
+		for _,k:=range []string{"credential_ref","credential_version","tls_policy_ref"}{if _,exists:=raw[k];exists{return fmt.Errorf("%w: HTTP cannot carry credential or TLS references",ErrInvalidSnapshot)}}
+		if a,exists:=raw["auth"];exists&&a!="bearer"{return fmt.Errorf("%w: HTTP cannot use API-key header auth",ErrInvalidSnapshot)}
+		return nil
 	}
 	if cs.Protocol != "https-json" {
 		return fmt.Errorf("%w: unsupported connection protocol %q", ErrInvalidSnapshot, cs.Protocol)

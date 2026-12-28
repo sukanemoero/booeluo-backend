@@ -499,6 +499,7 @@ func bind(reg *providers.Registry, caps []string, open func(name string) (*Conn,
 
 // embeddingContract names the embeddings wire contract of a dialect.
 func embeddingContract(d providers.Dialect) string {
+	if d==providers.DialectOllamaNative{return "ollama-native-embed.v1"}
 	if d == providers.DialectOpenRouter {
 		return "openrouter-embeddings.v1"
 	}

@@ -101,6 +101,7 @@ func materializeCoreProfile(rootResourceID,rootRevisionID int64, b *ResolvedBind
 	routing, err := representationRoutingParams(b.Routing)
 	if err != nil { return err }
 	params["routing_policy"] = routing
+	if b.Dialect==providers.DialectOllamaNative{params["native_wire_contract"]="ollama-native.v1"}
 	params["core_binding_role"] = b.Role
 	params["core_root_resource_id"] = rootResourceID
 	params["core_root_revision_id"] = rootRevisionID

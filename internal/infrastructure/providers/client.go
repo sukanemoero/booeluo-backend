@@ -170,6 +170,11 @@ func (c *Client) postJSON(ctx context.Context, rel string, body any) (response, 
 	}
 	jobs.ReportPhase(ctx, jobs.PhaseProviderEncoding)
 	start := c.now()
+	if c.conn.Dialect==DialectOllamaNative {
+		native,err:=ollamaRequest(c.conn,rel,body)
+		if err!=nil{return response{},err}
+		body=native
+	}
 	payload, err := json.Marshal(body)
 	if err != nil {
 		return response{}, provider.NewError(jobs.ClassInvalidInput, "request_encoding", "request could not be encoded", provider.OutcomeNotSent, err)
@@ -224,6 +229,11 @@ func (c *Client) postJSON(ctx context.Context, rel string, body any) (response, 
 			return response{}, e
 		}
 		jobs.ReportPhase(ctx, jobs.PhaseProviderValidation)
+		if c.conn.Dialect==DialectOllamaNative {
+			normalized,err:=ollamaResponse(c.conn,rel,data,provider.CallInfo{HTTPStatus:resp.StatusCode,Duration:dur})
+			if err!=nil{return response{},err}
+			data=normalized
+		}
 		return response{Body: data, Status: resp.StatusCode, Duration: dur}, nil
 	}
 	e := c.statusError(resp, data)

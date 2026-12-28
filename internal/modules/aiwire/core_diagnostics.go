@@ -62,8 +62,9 @@ func(d *CoreDiagnostics)Check(ctx context.Context,owner string,resource,revision
 		var settings map[string]any
 		if json.Unmarshal(r.Settings,&settings)!=nil{return federation.RuntimeStatus{},federation.ErrInvalidSnapshot}
 		connectionSettings=settings
+		_,dialectErr:=coreDialect(settings)
 		if federation.ValidateRegistryConnection(r)!=nil||settings["enabled"]==false||
-			(settings["dialect"]!=nil&&settings["dialect"]!="openai_v1")||(settings["auth"]!=nil&&settings["auth"]!="bearer"){
+			dialectErr!=nil||(settings["auth"]!=nil&&settings["auth"]!="bearer"){
 			out.Adapter="unsupported"
 		}
 		endpoint,_:=settings["endpoint"].(string)
