@@ -80,6 +80,7 @@ func TestLoadMigrations(t *testing.T) {
 		"core_execution_snapshots",
 		"core_reprocess_intents",
 		"core_native_media_links",
+		"analysis_source_digests",
 	}
 	if len(ms) != len(wantNames) {
 		t.Fatalf("embedded migration count = %d, want %d", len(ms), len(wantNames))
