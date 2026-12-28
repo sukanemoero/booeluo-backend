@@ -24,10 +24,32 @@ NATS_IMAGE="docker.io/library/nats:2.15.3-alpine3.22@sha256:558394a23dd3c36f2d3a
 
 SUFFIX="$(od -An -N5 -tx1 /dev/urandom | tr -d ' \n')"
 PROJECT="booeluo-mtls-it-${SUFFIX}"
-PORT_BASE="${BOOELUO_MTLS_PORT_BASE:-56800}"
-PG_PORT="$PORT_BASE"
-NATS_MTLS_PORT="$((PORT_BASE + 1))"
-NATS_TLS_PW_PORT="$((PORT_BASE + 2))"
+# Podman assigns host ports at bind time, avoiding fixed-port collisions
+# between parallel CI/CD runs and unrelated rootless containers.
+# Keep an explicit base override for deterministic local debugging.
+PORT_BASE="${BOOELUO_MTLS_PORT_BASE:-}"
+PG_PORT=""
+NATS_MTLS_PORT=""
+NATS_TLS_PW_PORT=""
+if [[ -n "$PORT_BASE" ]]; then
+  [[ "$PORT_BASE" =~ ^[0-9]{4,5}$ ]] && (( 10#$PORT_BASE >= 1024 && 10#$PORT_BASE <= 65533 )) || {
+    echo "live-mtls-integration: invalid explicit port base" >&2
+    exit 2
+  }
+  PG_PORT="$((10#$PORT_BASE))"
+  NATS_MTLS_PORT="$((10#$PORT_BASE + 1))"
+  NATS_TLS_PW_PORT="$((10#$PORT_BASE + 2))"
+fi
+
+published_port() {
+  local binding
+  binding="$("$ENGINE" port "$1" "$2/tcp")"
+  [[ "$binding" =~ ^127\.0\.0\.1:([0-9]{1,5})$ ]] || {
+    echo "live-mtls-integration: unexpected published port for $1" >&2
+    return 1
+  }
+  printf '%s\n' "${BASH_REMATCH[1]}"
+}
 
 C_PG="${PROJECT}-postgres"
 C_NATS_MTLS="${PROJECT}-nats-mtls"
@@ -223,6 +245,10 @@ chmod 644 "$WORK/nats-pw/nats-pw.conf" "$WORK/nats-pw/pw"
   -v "$WORK/nats-pw:/run/secrets/nats:ro,Z" \
   --entrypoint /bin/sh "$NATS_IMAGE" -ec \
   'IFS= read -r NATS_JETSTREAM_KEY < /run/secrets/nats/jetstream.key || true; IFS= read -r NATS_IT_PASSWORD < /run/secrets/nats/pw || true; export NATS_JETSTREAM_KEY NATS_IT_PASSWORD; exec nats-server --config /run/secrets/nats/nats-pw.conf' >/dev/null
+
+PG_PORT="$(published_port "$C_PG" 5432)"
+NATS_MTLS_PORT="$(published_port "$C_NATS_MTLS" 4222)"
+NATS_TLS_PW_PORT="$(published_port "$C_NATS_PW" 4222)"
 
 echo "=== 3. Waiting for PG18 and NATS 2.15.3 readiness (bounded 60s) ==="
 ready=0
