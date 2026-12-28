@@ -396,7 +396,11 @@ func TestCoreSnapshotAdapterRoutingAndParameters(t *testing.T) {
 	}
 	snap.Snapshot.Revisions[0].Settings = json.RawMessage(`{"endpoint":"https://local.example.invalid","provider":"ollama","dialect":"ollama_native"}`)
 	snap.Snapshot.Revisions[1].Settings = json.RawMessage(`{"model_code":"qwen:8b"}`)
-	if _, err := ResolveSnapshotBinding(snap, "vision", nil, &http.Client{}, nil); err == nil {
+	native, err := ResolveSnapshotBinding(snap, "vision", nil, &http.Client{}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if native.Client.Connection().Dialect != providers.DialectOllamaNative {
 		t.Fatal("native dialect was silently treated as OpenAI")
 	}
 }
