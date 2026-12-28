@@ -11,6 +11,7 @@ import (
     "github.com/jackc/pgx/v5/pgxpool"
     "github.com/sukanemoero/booeluo-backend/internal/core/federation"
     "github.com/sukanemoero/booeluo-backend/internal/core/jobs"
+	"github.com/sukanemoero/booeluo-backend/internal/core/knowledge"
 )
 
 var nativeOwner = regexp.MustCompile(`^oidc:[0-9a-f]{64}$`)
@@ -135,4 +136,27 @@ func(s *CoreSnapshotStore)NativeMediaForJob(ctx context.Context,jobID string)(*f
     if err!=nil{return nil,err}
     if src!=nil&&(current!=gen||principal!=owner){return nil,jobs.ErrInputInvalidated}
     return src,nil
+}
+
+// Read-only analysis provenance. Never use this union for legacy storage
+// mutation, writeback, deletion or candidate retrieval.
+const analysisStoredSourcesSQL = `(SELECT s.asset_id,s.asset_revision,s.state,s.stored_sha256 FROM asset_storage s
+	JOIN assets a ON a.id=s.asset_id WHERE a.source_type<>'core_native'
+	UNION ALL SELECT l.asset_id,l.asset_revision,'stored'::text,r.sha256 FROM core_native_media_links l
+	JOIN assets a ON a.id=l.asset_id JOIN asset_revisions r ON r.asset_id=l.asset_id AND r.revision=l.asset_revision
+	WHERE a.source_type='core_native' AND a.lifecycle='active' AND r.lifecycle='active' AND a.current_revision=l.asset_revision)`
+
+// NativeSnapshot is used only after the Core owner-scoped source check.
+// Do not expose this as generic graph/search or legacy Booru media access.
+func(s *NativeMediaLinkStore)NativeSnapshot(ctx context.Context,owner string,link federation.NativeMediaLink)(knowledge.SnapshotView,error){
+	src,err:=s.NativeMediaForAsset(ctx,jobs.ReprocessRequest{Principal:owner,AssetID:link.AssetID,Revision:link.AssetRevision,Generation:link.Generation})
+	if err!=nil{return knowledge.SnapshotView{},err}
+	if src==nil||!src.Same(link.Source){return knowledge.SnapshotView{},jobs.ErrInputInvalidated}
+	sum,_:=hex.DecodeString(src.SHA256)
+	v,err:=scanSnapshot(s.pool.QueryRow(ctx,snapshotSelect+`
+		WHERE ss.asset_id=$1 AND ss.asset_revision=$2 AND ss.source_sha256=$3
+		AND EXISTS(SELECT 1 FROM assets a WHERE a.id=ss.asset_id AND a.owner_principal=$4
+			AND a.generation=$5 AND a.lifecycle='active')
+		ORDER BY ss.snapshot_version DESC LIMIT 1`,link.AssetID,link.AssetRevision,sum,owner,link.Generation))
+	return v,mapErr(wrapNotFound(err,"native semantic snapshot"))
 }

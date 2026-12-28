@@ -51,7 +51,7 @@ func(s *Server) getProcessing(w http.ResponseWriter,r *http.Request,p *principal
 				a.Allowed=a.Reason==""
 			}
 		}
-		if s.opts.AuthMode==federation.AuthModeIntegrated && target!=jobs.ImageRelationshipsCapability {
+		if d.NativeSource || s.opts.AuthMode==federation.AuthModeIntegrated && target!=jobs.ImageRelationshipsCapability {
 			a.Allowed=false
 			a.Reason="select a Core Profile for new provider work; pinned repair is pending"
 		}
@@ -72,6 +72,9 @@ func(s *Server) getProcessing(w http.ResponseWriter,r *http.Request,p *principal
 	if s.coreProfileApplyEnabled(){
 		d.CoreProfileApply=true
 		d.CoreProfileReason=d.BlockedReason
+		if d.NativeSource && !s.nativeMediaExecutionEnabled(r.Context()){
+			d.CoreProfileReason="native Core execution is unavailable"
+		}
 		// Do not offer cross-owner admin bypass or auto-grant transfer consent.
 		ownerStatus,err:=reader.Processing(r.Context(),knowledge.Viewer{Principal:p.name},id)
 		if errors.Is(err,jobs.ErrNotFound){d.CoreProfileReason="only the asset owner may apply a Core Profile"}
@@ -87,7 +90,7 @@ func(s *Server) getProcessing(w http.ResponseWriter,r *http.Request,p *principal
 		if d.CoreProfileReason==""{
 			for _,stage:=range d.Stages{
 				target:=stage.Capability
-				if !jobs.CoreProfileTarget(target){continue}
+				if !jobs.CoreProfileTarget(target)||d.NativeSource&&!jobs.CoreNativeProfileTarget(target){continue}
 				switch target{
 				case jobs.P2EmbedSemanticStep,jobs.P2EmbedAffectiveStep,jobs.P2EmbedSubjectStep,jobs.P2EmbedEnrichedStep:
 					if !ownerStatus.HasSnapshot{continue}

@@ -69,6 +69,10 @@ func (s *TransferStore) Approve(ctx context.Context, v knowledge.Viewer, assetID
 		if _, err := tx.Exec(ctx, `SELECT 1 FROM assets WHERE id = $1 FOR UPDATE`, assetID); err != nil {
 			return mapErr(err)
 		}
+		// Native external transfer consent is explicitly the owner's choice.
+		var nativeForeign bool
+		if err:=tx.QueryRow(ctx,`SELECT source_type='core_native' AND owner_principal<>$2 FROM assets WHERE id=$1`,assetID,v.Principal).Scan(&nativeForeign);err!=nil{return err}
+		if nativeForeign{return jobs.ErrNotFound}
 		a, err := scanApproval(tx.QueryRow(ctx, `SELECT `+approvalColumns+` FROM asset_transfer_approvals
 			WHERE asset_id = $1 AND scope = $2 AND revoked_at IS NULL`, assetID, transfer.ScopeExternalModel))
 		if err == nil {

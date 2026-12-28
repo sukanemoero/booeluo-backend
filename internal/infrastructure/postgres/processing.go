@@ -23,15 +23,16 @@ func (s *ViewStore) Processing(ctx context.Context, v knowledge.Viewer, id strin
 			       EXISTS(SELECT 1 FROM jobs j JOIN job_steps js ON js.job_id=j.id WHERE j.asset_id=a.id AND j.asset_revision=a.current_revision AND js.state NOT IN ('succeeded','failed','canceled','superseded')),
 			       EXISTS(SELECT 1 FROM semantic_snapshots ss WHERE ss.asset_id=a.id AND ss.asset_revision=a.current_revision AND ss.source_sha256=st.stored_sha256)
 			FROM assets a JOIN asset_revisions r ON r.asset_id=a.id AND r.revision=a.current_revision
-			LEFT JOIN asset_storage st ON st.asset_id=a.id AND st.asset_revision=r.revision
+			LEFT JOIN `+analysisStoredSourcesSQL+` st ON st.asset_id=a.id AND st.asset_revision=r.revision
 			WHERE a.id=$1 AND a.lifecycle='active' AND ($2::text IS NULL OR a.owner_principal=$2::text)
 			AND ($2::text IS NULL OR NOT EXISTS(SELECT 1 FROM asset_integrity qi WHERE qi.asset_id=a.id AND qi.asset_revision=a.current_revision AND qi.quarantined))
 			FOR SHARE OF a,r`,id,ownerArg(v)).Scan(&d.Revision,&d.Generation,&source,&active,&d.StorageState,&blocked,&deleting,&d.Busy,&d.HasSnapshot)
 		if err!=nil{return wrapNotFound(err,"asset")}
+		d.NativeSource=source==string(jobs.SourceCoreNative)
 		switch {
 		case blocked: d.BlockedReason="asset integrity is not active"
 		case !active || deleting: d.BlockedReason="revision is inactive or deletion is requested"
-		case source!=string(jobs.SourceStagedUpload) || d.StorageState!="stored": d.BlockedReason="verified stored upload required"
+		case (source!=string(jobs.SourceStagedUpload) && !d.NativeSource) || d.StorageState!="stored": d.BlockedReason="verified stored upload required"
 		case d.Busy: d.BlockedReason="another processing job is active"
 		}
 		rows,err:=tx.Query(ctx,`
@@ -66,7 +67,7 @@ func (s *ViewStore) Processing(ctx context.Context, v knowledge.Viewer, id strin
 			case jobs.P2VisionStep,jobs.P2ContentRatingStep:
 				var found bool
 				err=tx.QueryRow(ctx,`SELECT EXISTS(SELECT 1 FROM observations o
-					JOIN asset_storage ast ON ast.asset_id=o.asset_id AND ast.asset_revision=o.asset_revision AND ast.stored_sha256=o.source_sha256
+					JOIN `+analysisStoredSourcesSQL+` ast ON ast.asset_id=o.asset_id AND ast.asset_revision=o.asset_revision AND ast.stored_sha256=o.source_sha256
 					JOIN jobs j ON j.id=o.job_id JOIN job_steps js ON js.id=o.step_id AND js.job_id=j.id
 					WHERE o.asset_id=$1 AND o.asset_revision=$2 AND o.lifecycle='active' AND o.source_kind='model' AND o.source_ref=$3
 					AND js.name=$4 AND js.state='succeeded' AND j.asset_generation=$5 AND ast.state='stored'
@@ -78,7 +79,7 @@ func (s *ViewStore) Processing(ctx context.Context, v knowledge.Viewer, id strin
 				e:=st.Latest
 				err=tx.QueryRow(ctx,`
 					SELECT EXISTS(SELECT 1 FROM embedding_vectors ev
-					JOIN asset_storage ast ON ast.asset_id=ev.asset_id AND ast.asset_revision=ev.asset_revision AND ast.stored_sha256=ev.source_sha256
+					JOIN `+analysisStoredSourcesSQL+` ast ON ast.asset_id=ev.asset_id AND ast.asset_revision=ev.asset_revision AND ast.stored_sha256=ev.source_sha256
 					WHERE ev.asset_id=$1 AND ev.asset_revision=$2 AND ev.profile_id=$3 AND ev.lifecycle='active' AND ast.state='stored'
 						AND (ev.semantic_snapshot_id IS NULL OR ev.semantic_snapshot_id=(SELECT ss.id FROM semantic_snapshots ss WHERE ss.asset_id=$1 AND ss.asset_revision=$2 ORDER BY ss.snapshot_version DESC LIMIT 1))
 						AND (ev.artifact_id IS NULL OR EXISTS(SELECT 1 FROM artifacts ar WHERE ar.id=ev.artifact_id AND ar.lifecycle='active'))

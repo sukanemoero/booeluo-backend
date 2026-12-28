@@ -2,6 +2,9 @@ package api
 
 import (
     "errors"
+    "context"
+    "github.com/sukanemoero/booeluo-backend/internal/core/knowledge"
+    "github.com/sukanemoero/booeluo-backend/internal/core/transfer"
     "net/http"
     "slices"
     "strconv"
@@ -58,7 +61,27 @@ func(s *Server)nativeMediaLink(w http.ResponseWriter,r *http.Request,p *principa
         }
         return
     }
+    // This response is reachable only after Core revalidates the exact
+    // current human owner and source. Keep native result reads scoped here.
+    out:=struct{
+        federation.NativeMediaLink
+        TransferApproved *bool `json:"transfer_approved,omitempty"`
+        Snapshot *snapshotView `json:"snapshot,omitempty"`
+    }{NativeMediaLink:link}
+    if s.nativeMediaExecutionEnabled(r.Context()){
+        out.AnalysisReady=true
+        out.Reason="native_execution_ready"
+    }
+    if checker,ok:=s.st.Transfers.(transfer.Checker);ok{
+        approved,err:=checker.ExternalTransferApproved(r.Context(),link.AssetID)
+        if err!=nil{s.storeError(w,r,"native transfer approval",err);return}
+        out.TransferApproved=&approved
+    }
+    if reader,ok:=s.st.NativeMediaLinks.(interface{NativeSnapshot(context.Context,string,federation.NativeMediaLink)(knowledge.SnapshotView,error)});ok{
+        snap,err:=reader.NativeSnapshot(r.Context(),owner,link)
+        if err==nil{v:=viewSnapshot(snap);out.Snapshot=&v}else if !errors.Is(err,jobs.ErrNotFound){s.storeError(w,r,"native snapshot",err);return}
+    }
     status:=http.StatusOK
     if created{status=http.StatusCreated}
-    s.writeJSON(w,r,status,link)
+    s.writeJSON(w,r,status,out)
 }

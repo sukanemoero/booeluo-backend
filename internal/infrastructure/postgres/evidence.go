@@ -289,6 +289,14 @@ func (s *SemanticStore) commit(ctx context.Context, lease *jobs.Lease, c knowled
 		if err := lockStoredRevision(ctx, tx, c.Ref); err != nil {
 			return err
 		}
+		// Native results stay local until Core-aware graph visibility and
+		// writeback are integrated. Do not project legacy Booru edges or tags.
+		src,_,err:=nativeSourceForAsset(ctx,tx,c.Ref.AssetID,c.Ref.Revision)
+		if err!=nil{return err}
+		if src!=nil{
+			c.ImageNodeID=""
+			c.Edges=nil
+		}
 		// Serialize snapshot versions of one revision.
 		if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended('semantic_snapshot:' || $1::text || ':' || $2::int, 0))`,
 			c.Ref.AssetID, c.Ref.Revision); err != nil {
@@ -307,6 +315,7 @@ func (s *SemanticStore) commit(ctx context.Context, lease *jobs.Lease, c knowled
 			}
 			if same {
 				res.Snapshot = prev
+				if src!=nil{return nil}
 				return enqueueExplicitWriteback(ctx, tx, c, prev.ID)
 			}
 		}
@@ -367,6 +376,7 @@ func (s *SemanticStore) commit(ctx context.Context, lease *jobs.Lease, c knowled
 		if err != nil {
 			return err
 		}
+		if src!=nil{return nil}
 		return enqueueExplicitWriteback(ctx, tx, c, res.Snapshot.ID)
 	})
 	return res, mapErr(err)
