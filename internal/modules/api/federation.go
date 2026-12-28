@@ -33,6 +33,7 @@ var federationRouteTable = []routeSpec{
 	{http.MethodPost, "/v1/core/ingestions", authClient, false, (*Server).forwardCoreIngestion},
 	{http.MethodGet, "/v1/core/resources/{resource_id}/revisions/{revision_id}/runtime-status", authClient, false, (*Server).coreRuntimeStatus},
 	{http.MethodPost, "/v1/core/resources/{resource_id}/revisions/{revision_id}/runtime-probe", authClient, false, (*Server).coreRuntimeStatus},
+	{http.MethodPost, "/v1/core/posts/{post_id}/similar", authClient, false, (*Server).nativeSimilar},
 	{http.MethodGet, "/v1/core/posts/{post_id}/asset-link", authClient, false, (*Server).nativeMediaLink},
 	{http.MethodPost, "/v1/core/posts/{post_id}/asset-link", authClient, false, (*Server).nativeMediaLink},
 	{http.MethodPost, "/v1/credentials/{name}", authClient, false, (*Server).uploadCredential},

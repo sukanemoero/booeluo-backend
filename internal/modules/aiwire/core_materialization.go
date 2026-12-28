@@ -129,14 +129,27 @@ func CompileCoreBinding(snap federation.StoredSnapshot, role string) (CoreMateri
 	if err != nil || resource != snap.CoreResourceID || revision != snap.CoreRevisionID {
 		return CoreMaterialization{}, errors.New("aiwire: snapshot root does not match stored receipt")
 	}
+	return compileCoreGraphBinding(federation.RuntimeContext{ResourceID: resource, RevisionID: revision, Revisions: snap.Snapshot.Revisions, EffectiveBindings: snap.Snapshot.EffectiveBindings}, role)
+}
+
+// CompileCoreRuntimeBinding is credential-free and read-only. It resolves
+// an existing vector space identity from a live Core-authorized graph.
+// It must never be used as an execution receipt or to build a send client.
+func CompileCoreRuntimeBinding(graph federation.RuntimeContext, role string) (CoreMaterialization, error) {
+    if err := graph.Validate(graph.ResourceID,graph.RevisionID); err != nil { return CoreMaterialization{}, err }
+    if graph.Kind != "profile" { return CoreMaterialization{}, jobs.ErrInvalidArgument }
+    return compileCoreGraphBinding(graph,role)
+}
+
+func compileCoreGraphBinding(graph federation.RuntimeContext, role string) (CoreMaterialization,error) {
 	count := 0
-	for _, binding := range snap.Snapshot.EffectiveBindings {
+	for _, binding := range graph.EffectiveBindings {
 		if binding.Role == role { count++ }
 	}
 	if count != 1 {
 		return CoreMaterialization{}, fmt.Errorf("aiwire: role %q must have exactly one binding; fallback is not implemented", role)
 	}
-	b, err := resolveSnapshotBinding(snap, role, nil, nil, nil, true)
+	b, err := resolveRegistryBinding(graph, role, nil, nil, nil, true)
 	if err != nil { return CoreMaterialization{}, err }
 	out := CoreMaterialization{Role: role, Profile: b.Profile}
 	if b.Profile.Capability != jobs.CapabilityEmbedding { return out, nil }

@@ -267,6 +267,37 @@ paths:
         '403': {$ref: '#/components/responses/Forbidden'}
         '409': {$ref: '#/components/responses/Conflict'}
         '503': {$ref: '#/components/responses/Unavailable'}
+  /v1/core/posts/{post_id}/similar:
+    post:
+      tags: [jobs]
+      operationId: searchNativeSimilar
+      summary: Find owned Core native posts by an existing semantic or affective vector
+      description: Read-only, no provider call or budget reservation. Requires matching human audiences with Core library read and registry use, Backend jobs read or write. The exact active Profile is compiled offline; only current vectors from that pinned space can rank. Each candidate is checked against live Core owner/source authority. A bounded prefix of 128 ranked candidates is inspected; complete=false means the requested number of verified hits could not be established within that prefix. No foreign-owner, stale, or unverified source is returned.
+      parameters:
+        - {name: post_id, in: path, required: true, schema: {type: integer, format: int64, minimum: 1}}
+        - {name: X-Core-Delegation-Token, in: header, required: true, schema: {type: string}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [core_resource_id, core_revision_id, role, top_k]
+              properties:
+                core_resource_id: {type: integer, format: int64, minimum: 1}
+                core_revision_id: {type: integer, format: int64, minimum: 1}
+                role: {type: string, enum: [semantic, affective]}
+                top_k: {type: integer, minimum: 1, maximum: 20}
+      responses:
+        '200': {description: Exact origin and profile IDs, role, completeness and verified post IDs with cosine distances}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/Conflict'}
+        '422': {description: No current origin vector for the selected Profile revision and role}
+        '503': {$ref: '#/components/responses/Unavailable'}
   /v1/core/posts/{post_id}/asset-link:
     get:
       tags: [jobs]

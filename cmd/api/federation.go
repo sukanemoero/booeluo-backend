@@ -113,6 +113,7 @@ func wireFederation(cfg *config.Config, pool *pgxpool.Pool, stores *api.Stores, 
 			stores.NativeMediaSource = core
 			links := postgres.NewNativeMediaLinkStore(pool)
 			stores.NativeMediaLinks = links
+			stores.NativeSimilarity = aiwire.NewNativeSimilarity(core,links).Search
 			stores.NativeMediaForAsset = links.NativeMediaForAsset
 			stores.NativeMediaBinder = core.BindNativeExecutionMedia
 			stores.NativeMediaAvailable = func(ctx context.Context)bool{
