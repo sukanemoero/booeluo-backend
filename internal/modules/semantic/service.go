@@ -149,6 +149,22 @@ func (s *Service) rebuild(ctx context.Context, v knowledge.Viewer, ref content.R
 		return knowledge.RebuildResult{}, err
 	}
 	f := Fuse(obs, s.policy)
+	// Core-native analysis stays owner-local until Core-aware retrieval is
+	// implemented. Avoid even creating globally discoverable entity nodes
+	// or merge proposals before the snapshot commit.
+	if source,ok:=s.st.(interface{NativeAnalysisSource(context.Context,content.RevisionRef)(bool,error)});ok{
+		native,err:=source.NativeAnalysisSource(ctx,ref)
+		if err!=nil{return knowledge.RebuildResult{},err}
+		if native{
+			if lease==nil{return knowledge.RebuildResult{},jobs.ErrInvalidArgument}
+			entities:=make([]Entity,0,len(f.Mentions))
+			for _,m:=range f.Mentions{entities=append(entities,Entity{Ref:m.Ref,State:m.State,ObservationIDs:m.ObservationIDs})}
+			raw,err:=json.Marshal(BuildContent(f,entities))
+			if err!=nil{return knowledge.RebuildResult{},err}
+			if len(raw)>evidence.MaxSnapshotBytes{return knowledge.RebuildResult{},jobs.ErrInvalidArgument}
+			return s.st.CommitSnapshot(ctx,lease,knowledge.SnapshotCommit{Ref:ref,PolicyVersion:s.policy.Version,ObservationIDs:f.Adopted,Content:raw})
+		}
+	}
 	imageNode, err := s.st.ImageNode(ctx, ref.AssetID)
 	if err != nil {
 		return knowledge.RebuildResult{}, err

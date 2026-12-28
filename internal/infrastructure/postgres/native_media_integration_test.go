@@ -2,6 +2,15 @@ package postgres
 
 import (
     "errors"
+    "encoding/json"
+    "context"
+    "github.com/jackc/pgx/v5"
+    "slices"
+    coreattr "github.com/sukanemoero/booeluo-backend/internal/core/attributes"
+    "github.com/sukanemoero/booeluo-backend/internal/core/evidence"
+    "github.com/sukanemoero/booeluo-backend/internal/core/knowledge"
+    "github.com/sukanemoero/booeluo-backend/internal/core/transfer"
+    "github.com/sukanemoero/booeluo-backend/internal/infrastructure/budget"
     "strings"
     "testing"
     "time"
@@ -49,4 +58,77 @@ func TestIntegrationNativeMediaLinkNeverAdmitsWork(t *testing.T){
     if err:=f.pool.QueryRow(ctx,"SELECT count(*) FROM assets WHERE source_type='core_native'").Scan(&count);err!=nil||count!=1{t.Fatalf("duplicate or partial asset: %d %v",count,err)}
     if err:=f.assets.InvalidateRevision(ctx,link.AssetID,1);err!=nil{t.Fatal(err)}
     if _,_,err:=links.ResolveNativeMedia(ctx,owner,src,true);!errors.Is(err,jobs.ErrInputInvalidated){t.Fatalf("invalidated link revived: %v",err)}
+}
+
+// Run the actual native admission and fenced database result path with a
+// synthetic redeemed receipt and synthetic model observations. No external
+// provider, Booru upload, or fabricated storage row is involved.
+func TestIntegrationNativeProfileVisionCommit(t *testing.T){
+    f:=newFixture(t);ctx:=testCtx(t)
+    issuer,subject:="https://security.invalid/realms/booeluo","native-vision"
+    owner,_:=federation.SubjectKey(issuer,subject)
+    src:=federation.NativeMediaSource{SchemaVersion:1,PostID:42,IngestionID:"11111111-1111-4111-8111-111111111111",MediaRevision:1,
+        SHA256:strings.Repeat("a",64),MD5:strings.Repeat("b",32),FileSize:123,ContentType:"image/png",VerifiedAt:time.Date(2026,12,28,0,0,0,0,time.UTC)}
+    links:=NewNativeMediaLinkStore(f.pool)
+    link,_,err:=links.ResolveNativeMedia(ctx,owner,src,true);if err!=nil{t.Fatal(err)}
+    req:=jobs.ReprocessRequest{Principal:owner,AssetID:link.AssetID,Revision:1,Generation:link.Generation,Target:jobs.P2VisionStep,Key:"native-vision"}
+    id:=jobs.CoreReprocessJobID(owner,req.Key)
+    conn,model:=int64(10),int64(20)
+    snap:=federation.ExecutionSnapshot{SchemaVersion:2,RootKind:"profile",RootResourceID:3,RootRevisionID:30,JobID:id,SnapshotID:"sha256:"+strings.Repeat("d",64),
+        Revisions:[]federation.RegistryRevision{
+            {ID:conn,ResourceID:1,Kind:"connection",Settings:json.RawMessage(`{"protocol":"https-json","endpoint":"https://provider.example.invalid/v1","credential_ref":"security:key","provider":"openrouter"}`)},
+            {ID:model,ResourceID:2,Kind:"model",DependencyID:&conn,Settings:json.RawMessage(`{"model_code":"fixture/vision","capabilities":["vision"],"modalities":["text","image"]}`)},
+            {ID:30,ResourceID:3,Kind:"profile",Settings:json.RawMessage(`{}`),Bindings:[]federation.Binding{{Role:"vision",ModelRevisionID:model}}},
+        },EffectiveBindings:[]federation.EffectiveBinding{{Role:"vision",ModelRevisionID:model}}}
+    receipt:=federation.StoredSnapshot{JobID:id,CoreResourceID:3,CoreRevisionID:30,SnapshotID:snap.SnapshotID,SubjectIssuer:issuer,SubjectID:subject,GrantJTI:"native-vision-fixture",WorkloadIdentity:"spiffe://security.example.internal/workload/backend",Snapshot:snap}
+    pr:=jobs.Profile{ID:"core-"+strings.Repeat("a",56),Capability:jobs.CapabilityVision,Provider:"openrouter",Model:"fixture/vision",ModelRevision:"20",Connection:"core-conn-1",PreprocessingFingerprint:"remote-whole-1536",ContractVersion:"v1",Params:"{}"}
+    version,_:=jobs.ReprocessVersion(req.Target)
+    plan,err:=jobs.PlanWithBindings(version,jobs.SemanticBindings{Vision:pr.ID});if err!=nil{t.Fatal(err)}
+    prepared:=federation.PreparedReprocess{Snapshot:receipt,Plan:plan,Bindings:[]federation.MaterializedBinding{{Role:"vision",Profile:pr}},NativeSource:&src}
+    _,_,err=f.jobs.ReserveCoreReprocess(ctx,req,3,30);wantErr(t,err,transfer.ErrNotApproved)
+    viewer:=knowledge.Viewer{Principal:owner}
+    if _,_,err=NewTransferStore(f.pool).Approve(ctx,viewer,link.AssetID,"fixture consent");err!=nil{t.Fatal(err)}
+    if _,_,err=f.jobs.ReserveCoreReprocess(ctx,req,3,30);err!=nil{t.Fatal(err)}
+    ss:=NewCoreSnapshotStore(f.pool)
+    attempt,err:=ss.RecordAttemptStart(ctx,federation.RedemptionAttempt{JobID:id,CoreResourceID:3,CoreRevisionID:30,GrantJTI:receipt.GrantJTI,SubjectIssuer:issuer,SubjectID:subject});if err!=nil{t.Fatal(err)}
+    if err=ss.CommitSnapshot(ctx,attempt,receipt);err!=nil{t.Fatal(err)}
+    budgetAccount(t,f.pool,pr.Connection,budget.AccountSpec{CapUSD:"1.00"})
+    wrong:=prepared;changed:=src;changed.SHA256=strings.Repeat("b",64);wrong.NativeSource=&changed
+    _,_,err=f.jobs.CreateCoreReprocess(ctx,req,wrong);wantErr(t,err,jobs.ErrInputInvalidated)
+    job,created,err:=f.jobs.CreateCoreReprocess(ctx,req,prepared);if err!=nil||!created{t.Fatalf("native admission: %v %v",created,err)}
+    actual,err:=ss.NativeMediaForJob(ctx,job.ID);if err!=nil||actual==nil||!actual.Same(src){t.Fatalf("native dispatch pin: %v %v",actual,err)}
+    r:=&branchRun{fixture:f,sched:NewSchedulerStore(f.pool),job:job}
+    if got:=r.queueDue(t);!slices.Equal(got,[]string{jobs.P2VerifyStoredStep}){t.Fatalf("first queue: %v",got)}
+    stored,err:=f.steps.CompleteVerifyStored(ctx,r.claimQueued(t,r.static(t,jobs.P2VerifyStoredStep)));if err!=nil{t.Fatal(err)}
+    if stored.NativePostID!=src.PostID||stored.BooruPostID!=""{t.Fatalf("incorrect storage provenance: %+v",stored)}
+    ref:=stored.Ref
+    r.queueDue(t)
+    al:=r.claimQueued(t,r.static(t,jobs.P2AttributesStep))
+    attrs:=NewAttributesStore(f.pool)
+    target,err:=attrs.Target(ctx,al);if err!=nil||!target.Native||target.Ref!=ref{t.Fatalf("native attributes target: %+v %v",target,err)}
+    m:=coreattr.Measurement{Source:ref,AlgorithmVersion:"luma.v1",ExifOrientation:1,OrientedWidth:100,OrientedHeight:300,
+        AspectNum:1,AspectDen:3,AspectRatio:1.0/3.0,Orientation:coreattr.Portrait,AlphaMode:coreattr.AlphaOpaque,
+        OpaqueFraction:1,Color:coreattr.ColorSRGB,Brightness:&coreattr.Brightness{Mean:0.01,Median:0.01,P05:0,P95:0.03,StdDev:0.01}}
+    cls:=coreattr.Classification{PolicyVersion:"attributes-policy.v1-provisional",Brightness:coreattr.Dark,Orientation:coreattr.Portrait,TechnicalTags:[]string{"tech_portrait","tech_dark"}}
+    if _,err=attrs.Complete(ctx,al,coreattr.Result{Measurement:m,Classification:cls});err!=nil{t.Fatal(err)}
+    r.queueDue(t)
+    vl:=r.claimQueued(t,r.static(t,jobs.P2VisionStep))
+    sem:=NewSemanticStore(f.pool)
+    observation:=evidence.Observation{Subject:ref,Kind:evidence.KindCaption,SourceKind:evidence.SourceModel,SourceRef:pr.ID,Value:json.RawMessage(`{"caption":"a synthetic test image","untrusted_text":true}`),ScoreKind:evidence.ScoreNone}
+    bad:=observation;bad.Subject.StoredSHA256[0]^=1
+    if err=sem.CompleteObservations(ctx,vl,[]LinkedObservation{{Observation:bad}});err==nil{t.Fatal("wrong digest accepted")}
+    if err=sem.CompleteObservations(ctx,vl,[]LinkedObservation{{Observation:observation}});err!=nil{t.Fatal(err)}
+    r.queueDue(t)
+    sl:=r.claimQueued(t,r.static(t,jobs.P2SnapshotStep))
+    obs,err:=sem.ActiveObservations(ctx,link.AssetID,1);if err!=nil{t.Fatal(err)}
+    ids:=make([]string,0,len(obs));for _,o:=range obs{ids=append(ids,o.ID)}
+    // Synthetic fusion payload exercises immutable snapshot FK/lease pins.
+    result,err:=sem.CommitSnapshot(ctx,&sl,knowledge.SnapshotCommit{Ref:ref,PolicyVersion:"native-fixture.v1",ObservationIDs:ids,Content:json.RawMessage(`{"caption":null}`)})
+    if err!=nil{t.Fatal(err)}
+    if _,err=f.steps.CompleteStepWith(ctx,sl,func(_ context.Context,_ pgx.Tx,_ jobs.Job,_ jobs.Step)(StepResult,error){return StepResult{},nil});err!=nil{t.Fatal(err)}
+    read,err:=links.NativeSnapshot(ctx,owner,link);if err!=nil||read.ID!=result.Snapshot.ID{t.Fatalf("native result: %+v %v",read,err)}
+    if _,err=links.NativeSnapshot(ctx,"foreign",link);!errors.Is(err,jobs.ErrNotFound){t.Fatalf("foreign read: %v",err)}
+    if r.jobState(t)!=jobs.StateSucceeded{t.Fatal("native job did not finish")}
+    if f.count(t,"SELECT count(*) FROM analysis_source_digests WHERE asset_id=$1 AND source_kind='core_native'",link.AssetID)!=1{t.Fatal("missing native digest anchor")}
+    for _,table:=range []string{"asset_storage","booru_upload_operations"}{if f.count(t,"SELECT count(*) FROM "+table+" WHERE asset_id=$1",link.AssetID)!=0{t.Fatal("legacy storage fabricated")}}
 }

@@ -498,3 +498,13 @@ func (s *SemanticStore) SnapshotRevisions(ctx context.Context, after knowledge.R
 		return k, err
 	})
 }
+
+// NativeAnalysisSource is a worker-side provenance check, not a public
+// visibility decision. Native snapshots do not create shared graph entities.
+func(s *SemanticStore)NativeAnalysisSource(ctx context.Context,ref corecontent.RevisionRef)(bool,error){
+	src,gen,err:=nativeSourceForAsset(ctx,s.pool,ref.AssetID,ref.Revision)
+	if err!=nil{return false,err}
+	if src==nil{return false,nil}
+	if gen!=ref.Generation||src.SHA256!=hex.EncodeToString(ref.StoredSHA256[:]){return false,jobs.ErrInputInvalidated}
+	return true,nil
+}

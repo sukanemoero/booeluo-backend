@@ -260,3 +260,21 @@ func TestHandleFailures(t *testing.T) {
 		t.Fatal("nil decoder accepted")
 	}
 }
+
+func TestNativeOnlyAttributesReader(t *testing.T){
+    data:=it.PNG(it.Solid(40,20,color.NRGBA{R:10,G:20,B:30,A:255}))
+    st:=&fakeStore{target:attributes.Target{Native:true,PostID:42,StoredSize:int64(len(data)),Ref:content.RevisionRef{AssetID:assetID,Revision:1,Generation:1,StoredSHA256:sha256.Sum256(data)}}}
+    box,err:=imagebox.NewRunner(imagebox.DefaultOptions());if err!=nil{t.Fatal(err)}
+    calls:=0
+    opts:=attributes.Options{Policy:attributes.DefaultPolicy(),MaxInputBytes:1<<20,ReadNative:func(_ context.Context,j jobs.Job,tgt attributes.Target)([]byte,error){
+        calls++;if j.AssetID!=assetID||tgt.PostID!=42{t.Fatal("wrong original request")};return data,nil
+    }}
+    h,err:=attributes.New(st,nil,box,opts);if err!=nil{t.Fatal(err)}
+    version,_:=jobs.ReprocessVersion(jobs.P2VisionStep)
+    if err=run(t,&env{h:h,store:st},version);err!=nil{t.Fatal(err)}
+    if calls!=1||len(st.results)!=1{t.Fatal("native original not measured")}
+    st.target.Ref.StoredSHA256[0]^=1
+    if err=run(t,&env{h:h,store:st},version);err==nil||len(st.results)!=1{t.Fatal("wrong bytes accepted")}
+    st.target.Native=false
+    if err=run(t,&env{h:h,store:st},version);err==nil{t.Fatal("legacy request accepted without legacy reader")}
+}
