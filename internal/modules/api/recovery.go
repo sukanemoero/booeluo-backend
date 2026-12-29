@@ -56,18 +56,34 @@ func (s *Server) repairStep(w http.ResponseWriter,r *http.Request,p *principal) 
 }
 
 func (s *Server) submitReprocess(w http.ResponseWriter,r *http.Request,p *principal,req jobs.ReprocessRequest){
-	port,ok:=s.st.Jobs.(ReprocessService)
-	if !ok{s.writeError(w,r,errAnalysisNotEnabled);return}
 	key,e:=idempotencyKey(r)
 	if e!=nil{s.writeError(w,r,e);return}
 	version,ok:=jobs.ReprocessVersion(req.Target)
 	if !ok{s.writeError(w,r,badRequest("unsupported_capability","the capability is not a supported repair or reprocess target"));return}
 	// Integrated provider operations must obtain a job-scoped Core receipt
 	// before admission; no legacy global binding or unpinned repair fallback.
+	// Historical step retries pin to the exact original Core resource/revision
+	// from the source job's immutable execution snapshot under a new receipt.
 	if s.opts.AuthMode==federation.AuthModeIntegrated && req.Target!=jobs.ImageRelationshipsCapability {
-		s.writeError(w,r,newError(http.StatusConflict,"core_profile_required","use a selected Core Profile; pinned step repair is not yet supported"))
+		if req.SourceJobID=="" || s.st.CoreSnapshots==nil || !s.coreProfileApplyEnabled() {
+			s.writeError(w,r,newError(http.StatusConflict,"core_profile_required","use a selected Core Profile; unpinned reprocess is not allowed in integrated mode"))
+			return
+		}
+		oldSnap,err:=s.st.CoreSnapshots.GetSnapshotByJob(r.Context(),req.SourceJobID)
+		if err!=nil {
+			s.writeError(w,r,newError(http.StatusConflict,"core_profile_required","source job lacks an immutable Core execution snapshot for pinned retry"))
+			return
+		}
+		req.Principal,req.Admin,req.Key,req.TraceID=p.name,p.admin,key,requestID(r.Context())
+		if req.ValidateCoreIntent(oldSnap.CoreResourceID,oldSnap.CoreRevisionID)!=nil {
+			s.writeError(w,r,newError(http.StatusUnprocessableEntity,"profile_admission_blocked","historical target or pinned Core revision is not eligible for retry"))
+			return
+		}
+		s.admitCoreProfileRequest(w,r,p,req,oldSnap.CoreResourceID,oldSnap.CoreRevisionID)
 		return
 	}
+	port,ok:=s.st.Jobs.(ReprocessService)
+	if !ok{s.writeError(w,r,errAnalysisNotEnabled);return}
 	req.Principal,req.Admin,req.Key,req.TraceID=p.name,p.admin,key,requestID(r.Context())
 	// An existing key is resolved by the durable admission service before
 	// applying current configuration. It must match the original intent.

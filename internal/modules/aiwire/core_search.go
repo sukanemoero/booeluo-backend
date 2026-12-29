@@ -81,14 +81,21 @@ func VectorSpaceCompatKey(representation string, b *ResolvedBinding, modelSettin
 		wire = "ollama-native.v1"
 	}
 	payload := map[string]any{
-		"representation":        representation,
-		"declared_vector_space": strings.TrimSpace(declared),
-		"wire_contract":         wire,
-		"model_code":            b.ModelCode,
-		"upstream_revision":     strings.TrimSpace(upstreamRev),
-		"embedding_dimensions":  b.EmbeddingDimensions,
-		"preprocessing_version": strings.TrimSpace(preproc),
-		"truncate":              truncate,
+		"representation":            representation,
+		"declared_vector_space":     strings.TrimSpace(declared),
+		"wire_contract":             wire,
+		"endpoint":                  strings.TrimSpace(b.Endpoint),
+		"model_code":                b.ModelCode,
+		"upstream_revision":         strings.TrimSpace(upstreamRev),
+		"embedding_dimensions":      b.EmbeddingDimensions,
+		"preprocessing_version":     strings.TrimSpace(preproc),
+		"conditional_preprocessing": b.ConditionalPreprocessing,
+		"truncate":                  truncate,
+		"routing_only":               b.Routing.Only,
+		"routing_require_parameters": b.Routing.RequireParameters,
+		"routing_data_collection":    b.Routing.DataCollection,
+		"routing_zdr":                b.Routing.ZDR,
+		"effective_parameters":      b.EffectiveParameters,
 	}
 	raw, _ := json.Marshal(payload)
 	sum := sha256.Sum256(raw)
@@ -261,26 +268,43 @@ func (s *CoreSearch) Search(ctx context.Context, owner string, req federation.Co
 	_ = json.Unmarshal(binding.ModelRevision.Settings, &modelSettings)
 	compatKey := VectorSpaceCompatKey(req.Representation, binding, modelSettings)
 
-	// Determine effective rerank settings (request may only narrow profile bounds).
+	// Determine effective rerank settings (request may only narrow profile bounds,
+	// never broaden limits, enable prohibited rerank, or downgrade required rerank).
 	hasRerankBinding := hasBindingRole(graph, "rerank")
 	rerankEnabled := profCfg.RerankEnabled && hasRerankBinding
-	candidateLimit := max(req.TopK, profCfg.CandidateLimit)
-	returnLimit := req.TopK
+	candidateLimit := profCfg.CandidateLimit
+	returnLimit := min(req.TopK, profCfg.ReturnLimit)
 	failurePolicy := profCfg.FailurePolicy
 	if req.Rerank != nil {
 		if req.Rerank.Enabled != nil {
-			if *req.Rerank.Enabled && !hasRerankBinding {
-				return empty, fmt.Errorf("%w: profile has no rerank binding", jobs.ErrInvalidArgument)
+			if *req.Rerank.Enabled {
+				if !hasRerankBinding {
+					return empty, fmt.Errorf("%w: profile has no rerank binding", jobs.ErrInvalidArgument)
+				}
+				if !profCfg.RerankEnabled {
+					return empty, fmt.Errorf("%w: profile prohibits rerank", jobs.ErrInvalidArgument)
+				}
+			} else if profCfg.RerankEnabled && profCfg.FailurePolicy == "required" {
+				return empty, fmt.Errorf("%w: profile requires rerank", jobs.ErrInvalidArgument)
 			}
 			rerankEnabled = *req.Rerank.Enabled
 		}
 		if req.Rerank.CandidateLimit > 0 {
-			candidateLimit = min(candidateLimit, req.Rerank.CandidateLimit)
+			if req.Rerank.CandidateLimit > candidateLimit {
+				return empty, fmt.Errorf("%w: rerank.candidate_limit exceeds profile bound", jobs.ErrInvalidArgument)
+			}
+			candidateLimit = req.Rerank.CandidateLimit
 		}
 		if req.Rerank.ReturnLimit > 0 {
-			returnLimit = min(returnLimit, req.Rerank.ReturnLimit)
+			if req.Rerank.ReturnLimit > returnLimit {
+				return empty, fmt.Errorf("%w: rerank.return_limit exceeds profile bound", jobs.ErrInvalidArgument)
+			}
+			returnLimit = req.Rerank.ReturnLimit
 		}
 		if req.Rerank.FailurePolicy != "" {
+			if profCfg.FailurePolicy == "required" && req.Rerank.FailurePolicy == "optional" {
+				return empty, fmt.Errorf("%w: cannot downgrade required rerank to optional", jobs.ErrInvalidArgument)
+			}
 			failurePolicy = req.Rerank.FailurePolicy
 		}
 	}
@@ -292,7 +316,7 @@ func (s *CoreSearch) Search(ctx context.Context, owner string, req federation.Co
 	}
 	scanLimit := req.TopK
 	if rerankEnabled {
-		scanLimit = candidateLimit
+		scanLimit = max(returnLimit, candidateLimit)
 	}
 
 	out := federation.CoreSearchResult{
@@ -495,7 +519,7 @@ func (s *CoreSearch) Search(ctx context.Context, owner string, req federation.Co
 		hits = hits[:returnLimit]
 	}
 
-	// Final live Core permission recheck after inference before returning.
+	// Final live Core permission and source identity recheck after inference before returning.
 	freshGraph, err := s.core.ReadRuntimeContext(ctx, req.ProfileResourceID, req.ProfileRevisionID, token)
 	if err != nil {
 		return empty, err
@@ -503,21 +527,35 @@ func (s *CoreSearch) Search(ctx context.Context, owner string, req federation.Co
 	if freshGraph.Validate(req.ProfileResourceID, req.ProfileRevisionID) != nil || freshGraph.Kind != "profile" {
 		return empty, federation.ErrRevisionChanged
 	}
-	if len(hits) > 0 {
-		finalIDs := make([]int64, 0, len(hits))
+	authByPost := make(map[int64]federation.NativeMediaSource, len(authorized))
+	for _, c := range authorized {
+		authByPost[c.Source.PostID] = c.Source
+	}
+	if len(hits) > 0 || originSource != nil {
+		finalIDs := make([]int64, 0, len(hits)+1)
+		if originSource != nil {
+			finalIDs = append(finalIDs, originSource.PostID)
+		}
 		for _, h := range hits {
 			if !slices.Contains(finalIDs, h.PostID) {
 				finalIDs = append(finalIDs, h.PostID)
 			}
 		}
-		if len(finalIDs) <= 64 {
+		if len(finalIDs) > 0 && len(finalIDs) <= 64 {
 			freshSources, _, err := s.core.ReadNativeMediaSourcesWithMetadata(ctx, finalIDs, token)
 			if err != nil {
 				return empty, err
 			}
+			if originSource != nil {
+				freshOrigin, ok := freshSources[originSource.PostID]
+				if !ok || !originSource.Same(freshOrigin) {
+					return empty, jobs.ErrInputInvalidated
+				}
+			}
 			filtered := make([]federation.CoreSearchHit, 0, len(hits))
 			for _, h := range hits {
-				if _, ok := freshSources[h.PostID]; ok {
+				origSrc, had := authByPost[h.PostID]
+				if fresh, ok := freshSources[h.PostID]; ok && had && fresh.Same(origSrc) {
 					filtered = append(filtered, h)
 				}
 			}

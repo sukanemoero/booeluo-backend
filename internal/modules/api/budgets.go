@@ -103,6 +103,10 @@ func (s *Server) upsertAdminBudget(w http.ResponseWriter, r *http.Request, p *pr
 		s.writeError(w, r, badRequest("invalid_parameter", "reason exceeds 256 bytes"))
 		return
 	}
+	if strings.TrimSpace(body.CapUSD) == "" || body.MaxAttempts < 1 || body.MaxLogicalAttempts < 1 || body.MaxConcurrentPaid < 1 {
+		s.writeError(w, r, badRequest("invalid_budget_limits", "invalid budget cap or concurrency bounds"))
+		return
+	}
 	summary, created, err := s.st.BudgetAdmin.UpsertLimits(r.Context(), account, postgres.BudgetLimitsUpdate{
 		CapUSD:             strings.TrimSpace(body.CapUSD),
 		DailyCapUSD:        body.DailyCapUSD,

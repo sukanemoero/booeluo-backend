@@ -50,6 +50,10 @@ func (b *fakeOpenBaoBroker) WriteSecret(context.Context, string, map[string]any)
 	b.writes++
 	return 1, b.err
 }
+func (b *fakeOpenBaoBroker) WriteSecretCAS(context.Context, string, map[string]any, *int) (int, error) {
+	b.writes++
+	return 1, b.err
+}
 func (b *fakeOpenBaoBroker) ReadMetadata(context.Context, string) (securityclient.SecretMetadata, error) {
 	return securityclient.SecretMetadata{}, b.err
 }
@@ -82,7 +86,7 @@ func TestCredentialBindingRejectsUnboundAndMismatchedConnection(t *testing.T) {
 
 	// 3. Exact authorized Connection + credential_ref -> 201 Created, 1 write.
 	coreAuth.allow = true
-	req = httptest.NewRequest(http.MethodPost, "/v1/credentials/conn-a", bytes.NewBufferString(`{"api_key":"sk-123"}`))
+	req = httptest.NewRequest(http.MethodPost, "/v1/credentials/conn-a", bytes.NewBufferString(`{"api_key":"sk-123","expected_version":0}`))
 	req.SetPathValue("name", "conn-a")
 	req.Header.Set("X-Core-Resource-Id", "42")
 	req.Header.Set("X-Core-Bearer-Token", "tok-user")
@@ -108,7 +112,7 @@ func TestCredentialBrokerDistinguishesDeniedMissingAndUnavailable(t *testing.T) 
 	} {
 		broker := &fakeOpenBaoBroker{err: fmt.Errorf("private diagnostic: %w", tc.err)}
 		srv := &Server{st: Stores{CoreMedia: &fakeCoreMediaAuth{allow: true}, OpenBaoCredentials: broker}}
-		req := httptest.NewRequest(tc.method, "/v1/credentials/conn-a", bytes.NewBufferString(`{"api_key":"fixture"}`))
+		req := httptest.NewRequest(tc.method, "/v1/credentials/conn-a", bytes.NewBufferString(`{"api_key":"fixture","expected_version":0}`))
 		req.SetPathValue("name", "conn-a")
 		req.Header.Set("X-Core-Resource-Id", "42")
 		req.Header.Set("X-Core-Bearer-Token", "fixture")

@@ -1,0 +1,7 @@
+{
+  "profile_resource_id": 21,
+  "profile_revision_id": 42,
+  "representation": "embedding",
+  "top_k": 2,
+  "seed_post_id": 100
+}

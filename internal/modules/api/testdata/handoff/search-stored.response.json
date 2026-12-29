@@ -1,0 +1,29 @@
+{
+  "search_mode": "stored_vector",
+  "query_representation": "embedding",
+  "profile_resource_id": 21,
+  "profile_revision_id": 42,
+  "vector_space_compatible": true,
+  "complete": true,
+  "stages": {
+    "query_embedding_status": "not_used",
+    "retrieval_status": "succeeded",
+    "rerank_status": "disabled",
+    "candidates_scanned": 2,
+    "candidates_authorized": 2
+  },
+  "hits": [
+    {
+      "post_id": 101,
+      "retrieval_distance": 0.1,
+      "producer_profile_resource_id": 11,
+      "producer_profile_revision_id": 31
+    },
+    {
+      "post_id": 102,
+      "retrieval_distance": 0.25,
+      "producer_profile_resource_id": 11,
+      "producer_profile_revision_id": 31
+    }
+  ]
+}

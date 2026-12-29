@@ -117,6 +117,19 @@ type NativeGraphRequest struct {
 	TopK              int    `json:"top_k"`
 }
 
+func (r NativeGraphRequest) Validate() error {
+	if r.ProfileResourceID < 1 || r.ProfileRevisionID < 1 || r.SeedPostID < 1 {
+		return errors.New("profile_resource_id, profile_revision_id, and seed_post_id must be positive")
+	}
+	if r.TopK < 1 || r.TopK > 20 {
+		return errors.New("top_k must be between 1 and 20")
+	}
+	if !slices.Contains(allowedSearchRepresentations, r.Representation) {
+		return errors.New("unsupported representation")
+	}
+	return nil
+}
+
 // NativeGraphNode is one authorized Core post node with deterministic 2D Atlas coordinates.
 type NativeGraphNode struct {
 	PostID int64   `json:"post_id"`

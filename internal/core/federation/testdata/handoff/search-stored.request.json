@@ -1,0 +1,11 @@
+{
+  "profile_resource_id": 21,
+  "profile_revision_id": 42,
+  "representation": "embedding",
+  "top_k": 2,
+  "mode": "stored_vector",
+  "post_id": 100,
+  "rerank": {
+    "enabled": false
+  }
+}

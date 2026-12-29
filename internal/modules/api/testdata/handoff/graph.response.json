@@ -1,0 +1,26 @@
+{
+  "profile_resource_id": 21,
+  "profile_revision_id": 42,
+  "representation": "embedding",
+  "complete": true,
+  "nodes": [
+    {
+      "post_id": 100,
+      "x": 0,
+      "y": 0,
+      "origin": true
+    },
+    {
+      "post_id": 101,
+      "x": 0.1,
+      "y": 0.2
+    }
+  ],
+  "edges": [
+    {
+      "source_post_id": 100,
+      "target_post_id": 101,
+      "distance": 0.1
+    }
+  ]
+}

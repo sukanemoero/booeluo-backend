@@ -144,8 +144,8 @@ func (s *Server) nativeGraph(w http.ResponseWriter, r *http.Request, p *principa
 		s.writeError(w, r, e)
 		return
 	}
-	if req.ProfileResourceID < 1 || req.ProfileRevisionID < 1 || req.SeedPostID < 1 || req.TopK < 1 || req.TopK > 20 {
-		s.writeError(w, r, badRequest("invalid_native_graph", "valid profile_resource_id, profile_revision_id, seed_post_id, and top_k 1..20 required"))
+	if req.Validate() != nil {
+		s.writeError(w, r, badRequest("invalid_native_graph", "valid profile_resource_id, profile_revision_id, representation, seed_post_id, and top_k 1..20 required"))
 		return
 	}
 	values := r.Header.Values("X-Core-Delegation-Token")

@@ -54,6 +54,7 @@ import (
 	"github.com/sukanemoero/booeluo-backend/internal/core/lifecycle"
 	"github.com/sukanemoero/booeluo-backend/internal/core/logging"
 	"github.com/sukanemoero/booeluo-backend/internal/core/secrets"
+	"github.com/sukanemoero/booeluo-backend/internal/infrastructure/budget"
 	"github.com/sukanemoero/booeluo-backend/internal/infrastructure/coreclient"
 	"github.com/sukanemoero/booeluo-backend/internal/infrastructure/fixturefs"
 	"github.com/sukanemoero/booeluo-backend/internal/infrastructure/natsjs"
@@ -298,6 +299,7 @@ func serve(ctx context.Context, cfg *config.Config, log *slog.Logger) (err error
 	var coreGate *execution.DispatchGate
 	var corePool *execution.CoreClientPool
 	var snapshotCreds *execution.SnapshotCredentialResolver
+	var searchWorker *aiwire.CoreSearchWorker
 	if cfg.Federation.IsIntegrated() || coreClient != nil {
 		snapshotStore := postgres.NewCoreSnapshotStore(pool)
 		if cfg.Federation.OpenBao.Enabled {
@@ -336,6 +338,23 @@ func serve(ctx context.Context, cfg *config.Config, log *slog.Logger) (err error
 		}
 		corePool = execution.NewCoreClientPool(coreGate, pol)
 		defer corePool.Close()
+		if cfg.Federation.IsIntegrated() && coreGate != nil {
+			searchWorker = &aiwire.CoreSearchWorker{
+				Queue:    postgres.NewCoreSearchTaskStore(pool),
+				Gate:     coreGate,
+				Resolver: snapshotCreds,
+				Pool:     corePool,
+				Policy:   pol,
+				Deps: aiwire.Deps{
+					Ledger: func(account string) (budget.Ledger, error) {
+						return postgres.NewBudgetLedger(pool, account)
+					},
+					Recorder: postgres.NewProviderRequestStore(pool),
+					Log:      log,
+				},
+				Log: log,
+			}
+		}
 		log.Info("worker-embedding Core snapshot gate enabled for P2", "integrated", cfg.Federation.IsIntegrated())
 	}
 	rt, err := worker.New(src, steps, postgres.NewJobStore(pool), h, opts)
@@ -345,6 +364,9 @@ func serve(ctx context.Context, cfg *config.Config, log *slog.Logger) (err error
 	tasks := []lifecycle.Task{
 		{Name: "worker-runtime", Run: rt.Run},
 		{Name: "nats-connection", Run: conn.Wait},
+	}
+	if searchWorker != nil {
+		tasks = append(tasks, lifecycle.Task{Name: "core-search-worker", Run: searchWorker.Run})
 	}
 	var p2 *p2Runtimes
 	if cfg.Federation.IsIntegrated() {

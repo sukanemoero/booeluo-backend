@@ -170,6 +170,9 @@ func (s *BudgetAdminStore) GetAccountDetail(ctx context.Context, account string)
 	if err != nil {
 		return BudgetAccountDetail{}, err
 	}
+	if unresolved == nil {
+		unresolved = []UnresolvedReservation{}
+	}
 	return BudgetAccountDetail{Summary: item, Events: events, Unresolved: unresolved}, nil
 }
 

@@ -1,0 +1,5 @@
+{
+  "monthly_cap_usd": 0.5,
+  "daily_cap_usd": 0.25,
+  "max_attempts_per_day": 20
+}

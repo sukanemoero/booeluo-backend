@@ -1,0 +1,8 @@
+{
+  "cap_usd": "0.50",
+  "daily_cap_usd": "0.25",
+  "max_attempts": 20,
+  "max_logical_attempts": 2,
+  "max_concurrent_paid": 1,
+  "reason": "Isolated synthetic test"
+}

@@ -52,6 +52,10 @@ func(s *Server)applyCoreProfile(w http.ResponseWriter,r *http.Request,p *princip
 	if b.Revision>maxRevision||req.ValidateCoreIntent(b.ResourceID,b.RevisionID)!=nil{
 		s.writeError(w,r,badRequest("invalid_profile_apply","a supported capability, exact asset revision/generation and positive Core profile/revision IDs are required"));return
 	}
+	s.admitCoreProfileRequest(w,r,p,req,b.ResourceID,b.RevisionID)
+}
+
+func(s *Server)admitCoreProfileRequest(w http.ResponseWriter,r *http.Request,p *principal,req jobs.ReprocessRequest,resourceID,revisionID int64){
 	// Only the BFF's separate verified Core audience token can delegate.
 	// The browser cannot supply a subject token in JSON.
 	values:=r.Header.Values("X-Core-Delegation-Token")
@@ -65,7 +69,7 @@ func(s *Server)applyCoreProfile(w http.ResponseWriter,r *http.Request,p *princip
 	if acr==""{acr=federation.DefaultRequiredACR}
 	if claims.ACR!=acr{s.profileApplyError(w,r,federation.ErrInsufficientAssurance);return}
 	port:=s.st.Jobs.(coreReprocessService)
-	old,replayed,err:=port.ReserveCoreReprocess(r.Context(),req,b.ResourceID,b.RevisionID)
+	old,replayed,err:=port.ReserveCoreReprocess(r.Context(),req,resourceID,revisionID)
 	if err!=nil{s.profileApplyError(w,r,err);return}
 	if replayed{s.replay(w,r,old);return}
 	var source *federation.NativeMediaSource
@@ -79,14 +83,14 @@ func(s *Server)applyCoreProfile(w http.ResponseWriter,r *http.Request,p *princip
 		if !s.nativeMediaExecutionEnabled(r.Context()){s.profileApplyError(w,r,federation.ErrCoreUnavailable);return}
 	}
 	snap,err:=s.st.ExecutionCoordinator.AcquireSnapshot(r.Context(),execution.AcquireRequest{
-		JobID:jobs.CoreReprocessJobID(p.name,key),CoreResourceID:b.ResourceID,CoreRevisionID:b.RevisionID,SubjectToken:secrets.New(raw)})
+		JobID:jobs.CoreReprocessJobID(p.name,req.Key),CoreResourceID:resourceID,CoreRevisionID:revisionID,SubjectToken:secrets.New(raw)})
 	if err!=nil{s.profileApplyError(w,r,err);return}
 	// Exact receipt identity, including caller, is checked again before
 	// any plan compilation or durable job insertion.
 	kind,res,rev,err:=snap.Snapshot.RootIdentity()
 	subject,subErr:=federation.SubjectKey(snap.SubjectIssuer,snap.SubjectID)
-	if err!=nil||subErr!=nil||subject!=p.name||kind!="profile"||res!=b.ResourceID||rev!=b.RevisionID||
-		snap.CoreResourceID!=res||snap.CoreRevisionID!=rev||snap.JobID!=jobs.CoreReprocessJobID(p.name,key)||snap.Snapshot.JobID!=snap.JobID||snap.SnapshotID!=snap.Snapshot.SnapshotID||snap.Snapshot.Validate()!=nil{
+	if err!=nil||subErr!=nil||subject!=p.name||kind!="profile"||res!=resourceID||rev!=revisionID||
+		snap.CoreResourceID!=res||snap.CoreRevisionID!=rev||snap.JobID!=jobs.CoreReprocessJobID(p.name,req.Key)||snap.Snapshot.JobID!=snap.JobID||snap.SnapshotID!=snap.Snapshot.SnapshotID||snap.Snapshot.Validate()!=nil{
 		s.profileApplyError(w,r,federation.ErrInvalidSnapshot);return
 	}
 	// Recovered receipts do not constitute live use permission.

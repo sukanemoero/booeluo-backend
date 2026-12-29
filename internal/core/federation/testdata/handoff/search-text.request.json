@@ -1,0 +1,14 @@
+{
+  "profile_resource_id": 21,
+  "profile_revision_id": 42,
+  "representation": "embedding",
+  "top_k": 2,
+  "mode": "text_query",
+  "query_text": "red geometric square",
+  "rerank": {
+    "enabled": true,
+    "candidate_limit": 8,
+    "return_limit": 2,
+    "failure_policy": "required"
+  }
+}

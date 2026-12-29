@@ -2,7 +2,9 @@ package api
 
 import (
 	"context"
+	"crypto/hmac"
 	"crypto/rand"
+	"crypto/sha256"
 	"crypto/tls"
 	"crypto/x509"
 	"encoding/hex"
@@ -13,11 +15,108 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"sync"
 
 	"github.com/sukanemoero/booeluo-backend/internal/core/federation"
 	"github.com/sukanemoero/booeluo-backend/internal/core/secrets"
 	"github.com/sukanemoero/booeluo-backend/internal/infrastructure/securityclient"
 )
+
+// CredentialOperationStore persists non-secret credential mutation intents for
+// durable idempotency and ambiguous-write reconciliation.
+type CredentialOperationStore interface {
+	BeginOperation(ctx context.Context, op federation.CredentialOperation) (existing *federation.CredentialOperation, inserted bool, err error)
+	CompleteOperation(ctx context.Context, principal, credName, opID string, version int) error
+	FailOperation(ctx context.Context, principal, credName, opID string) error
+	MarkAmbiguous(ctx context.Context, principal, credName, opID string) error
+}
+
+type memoryCredentialOpStore struct {
+	mu  sync.Mutex
+	ops map[string]federation.CredentialOperation
+}
+
+func newMemoryCredentialOpStore() *memoryCredentialOpStore {
+	return &memoryCredentialOpStore{ops: make(map[string]federation.CredentialOperation)}
+}
+
+func credOpKey(principal, credName, opID string) string {
+	return principal + "\x00" + credName + "\x00" + opID
+}
+
+func (m *memoryCredentialOpStore) BeginOperation(_ context.Context, op federation.CredentialOperation) (*federation.CredentialOperation, bool, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	k := credOpKey(op.Principal, op.CredentialName, op.OperationID)
+	if existing, ok := m.ops[k]; ok {
+		cp := existing
+		return &cp, false, nil
+	}
+	op.State = "pending"
+	m.ops[k] = op
+	return nil, true, nil
+}
+
+func (m *memoryCredentialOpStore) CompleteOperation(_ context.Context, principal, credName, opID string, version int) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	k := credOpKey(principal, credName, opID)
+	if op, ok := m.ops[k]; ok {
+		op.State = "committed"
+		op.CredentialVersion = version
+		m.ops[k] = op
+	}
+	return nil
+}
+
+func (m *memoryCredentialOpStore) FailOperation(_ context.Context, principal, credName, opID string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	k := credOpKey(principal, credName, opID)
+	if op, ok := m.ops[k]; ok {
+		op.State = "failed"
+		m.ops[k] = op
+	}
+	return nil
+}
+
+func (m *memoryCredentialOpStore) MarkAmbiguous(_ context.Context, principal, credName, opID string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	k := credOpKey(principal, credName, opID)
+	if op, ok := m.ops[k]; ok {
+		op.State = "ambiguous"
+		m.ops[k] = op
+	}
+	return nil
+}
+
+var (
+	credHMACOnce sync.Once
+	credHMACKey  [32]byte
+)
+
+func credentialIntentFingerprint(name string, resID int64, expectedVersion int, replaceBundle bool, data map[string]any) string {
+	credHMACOnce.Do(func() {
+		_, _ = rand.Read(credHMACKey[:])
+	})
+	mac := hmac.New(sha256.New, credHMACKey[:])
+	canonical, _ := json.Marshal(struct {
+		Name            string         `json:"n"`
+		ResourceID      int64          `json:"r"`
+		ExpectedVersion int            `json:"v"`
+		ReplaceBundle   bool           `json:"b"`
+		Data            map[string]any `json:"d"`
+	}{
+		Name:            name,
+		ResourceID:      resID,
+		ExpectedVersion: expectedVersion,
+		ReplaceBundle:   replaceBundle,
+		Data:            data,
+	})
+	_, _ = mac.Write(canonical)
+	return hex.EncodeToString(mac.Sum(nil))
+}
 
 func (s *Server) authorizeCredentialResource(w http.ResponseWriter, r *http.Request, p *principal, credName string) (int64, bool) {
 	resVals := r.Header.Values("X-Core-Resource-Id")
@@ -131,7 +230,7 @@ func (s *Server) uploadCredential(w http.ResponseWriter, r *http.Request, p *pri
 		s.credentialProblem(w, r, http.StatusBadRequest, "invalid_credential_name")
 		return
 	}
-	_, authorized := s.authorizeCredentialResource(w, r, p, name)
+	resID, authorized := s.authorizeCredentialResource(w, r, p, name)
 	if !authorized {
 		return
 	}
@@ -164,6 +263,11 @@ func (s *Server) uploadCredential(w http.ResponseWriter, r *http.Request, p *pri
 		opID = newCredentialOperationID()
 	}
 
+	integrated := s.opts.AuthMode == federation.AuthModeIntegrated || s.st.CoreMedia != nil
+	if integrated && req.ExpectedVersion == nil {
+		s.credentialProblem(w, r, http.StatusUnprocessableEntity, "expected_version_required")
+		return
+	}
 	if req.ExpectedVersion != nil {
 		if *req.ExpectedVersion < 0 {
 			s.credentialProblem(w, r, http.StatusUnprocessableEntity, "invalid_expected_version")
@@ -206,15 +310,95 @@ func (s *Server) uploadCredential(w http.ResponseWriter, r *http.Request, p *pri
 		return
 	}
 
+	// Fail closed BEFORE writing if CAS is requested or required and the broker
+	// does not implement check-and-set.
+	casWriter, hasCAS := s.st.OpenBaoCredentials.(openBaoCASWriter)
+	if (integrated || req.ExpectedVersion != nil) && !hasCAS {
+		s.credentialProblem(w, r, http.StatusNotImplemented, "cas_not_supported")
+		return
+	}
+
+	expectedVer := -1
+	if req.ExpectedVersion != nil {
+		expectedVer = *req.ExpectedVersion
+	}
+	principalName := ""
+	if p != nil {
+		principalName = p.name
+	}
+	fingerprint := credentialIntentFingerprint(name, resID, expectedVer, req.ReplaceBundle, data)
+
+	opStore := s.st.CredentialOps
+	if opStore != nil {
+		existing, inserted, err := opStore.BeginOperation(r.Context(), federation.CredentialOperation{
+			Principal:         principalName,
+			CredentialName:    name,
+			OperationID:       opID,
+			ResourceID:        resID,
+			ExpectedVersion:   expectedVer,
+			ReplaceBundle:     req.ReplaceBundle,
+			IntentFingerprint: fingerprint,
+			HasAPIKey:         data["api_key"] != nil,
+			HasCustomCA:       data["custom_ca_pem"] != nil,
+			HasClientMTLS:     hasCert && hasKey,
+		})
+		if err != nil {
+			s.credentialProblem(w, r, http.StatusServiceUnavailable, "credential_op_store_unavailable")
+			return
+		}
+		if !inserted && existing != nil {
+			if existing.IntentFingerprint != fingerprint ||
+				existing.ResourceID != resID ||
+				existing.ExpectedVersion != expectedVer ||
+				existing.ReplaceBundle != req.ReplaceBundle {
+				s.credentialProblem(w, r, http.StatusConflict, "credential_operation_conflict")
+				return
+			}
+			switch existing.State {
+			case "committed":
+				s.writeJSON(w, r, http.StatusOK, map[string]any{
+					"operation_id":       opID,
+					"credential_ref":     "security:" + name,
+					"credential_version": existing.CredentialVersion,
+					"has_api_key":        existing.HasAPIKey,
+					"has_custom_ca":      existing.HasCustomCA,
+					"has_client_mtls":    existing.HasClientMTLS,
+					"replaced_bundle":    existing.ReplaceBundle,
+				})
+				return
+			case "pending", "ambiguous":
+				// Never blindly retry an ambiguous or in-flight credential write;
+				// operator must inspect metadata and issue a new operation with exact CAS.
+				s.credentialProblem(w, r, http.StatusConflict, "credential_operation_ambiguous")
+				return
+			default:
+				s.credentialProblem(w, r, http.StatusConflict, "credential_operation_conflict")
+				return
+			}
+		}
+	}
+
 	var version int
-	if casWriter, ok := s.st.OpenBaoCredentials.(openBaoCASWriter); ok && req.ExpectedVersion != nil {
+	if req.ExpectedVersion != nil {
 		version, err = casWriter.WriteSecretCAS(r.Context(), name, data, req.ExpectedVersion)
 	} else {
 		version, err = s.st.OpenBaoCredentials.WriteSecret(r.Context(), name, data)
 	}
 	if err != nil {
+		if opStore != nil {
+			if errors.Is(err, federation.ErrSecretDenied) || errors.Is(err, federation.ErrCredentialVersionConflict) {
+				_ = opStore.FailOperation(r.Context(), principalName, name, opID)
+			} else {
+				_ = opStore.MarkAmbiguous(r.Context(), principalName, name, opID)
+				s.credentialProblem(w, r, http.StatusBadGateway, "credential_write_ambiguous")
+				return
+			}
+		}
 		s.credentialBrokerProblem(w, r, err, "credential_write_failed", false)
 		return
+	}
+	if opStore != nil {
+		_ = opStore.CompleteOperation(r.Context(), principalName, name, opID, version)
 	}
 	s.writeJSON(w, r, http.StatusCreated, map[string]any{
 		"operation_id":       opID,

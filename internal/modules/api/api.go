@@ -198,6 +198,9 @@ type Stores struct {
 	// OpenBaoCredentials handles write-only credential/TLS upload, metadata
 	// lookup, and version destroy against OpenBao KV v2.
 	OpenBaoCredentials OpenBaoCredentialBroker
+	// CredentialOps records durable idempotency and ambiguous-write state for
+	// credential mutations.
+	CredentialOps CredentialOperationStore
 }
 
 // ExecutionCoordinator is the narrow coordinator interface wired by cmd/api.

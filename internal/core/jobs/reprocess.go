@@ -72,9 +72,11 @@ func (r ReprocessRequest) CoreIntentHash(resourceID, revisionID int64) [32]byte 
 }
 
 func (r ReprocessRequest) ValidateCoreIntent(resourceID, revisionID int64) error {
+	hasSource := r.SourceJobID != "" || r.SourceStepID != ""
+	validSource := !hasSource || (ValidTraceID(r.SourceJobID) && ValidTraceID(r.SourceStepID))
 	if !CoreProfileTarget(r.Target) || !ValidTraceID(r.AssetID) || r.Revision < 1 || r.Generation < 1 ||
 		!identityRe.MatchString(r.Principal) || !identityRe.MatchString(r.Key) ||
-		(r.TraceID != "" && !ValidTraceID(r.TraceID)) || r.Admin || r.SourceJobID != "" || r.SourceStepID != "" ||
+		(r.TraceID != "" && !ValidTraceID(r.TraceID)) || r.Admin || !validSource ||
 		resourceID < 1 || revisionID < 1 {
 		return ErrInvalidArgument
 	}

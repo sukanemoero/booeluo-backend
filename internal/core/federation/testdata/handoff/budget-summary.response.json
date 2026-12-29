@@ -1,0 +1,17 @@
+{
+  "account": "core-conn-7",
+  "cap_usd": "0.50000000",
+  "daily_cap_usd": "0.25000000",
+  "daily_used_usd": "0.01500000",
+  "settled_usd": "0.01500000",
+  "reserved_open_usd": "0.00500000",
+  "unresolved_usd": "0.00000000",
+  "remaining_usd": "0.48000000",
+  "attempts": 2,
+  "max_attempts": 20,
+  "max_logical_attempts": 2,
+  "max_concurrent_paid": 1,
+  "open_reservations": 1,
+  "unknown_reservations": 0,
+  "updated_at": "2026-12-29T00:00:00Z"
+}

@@ -42,6 +42,7 @@ func wireFederation(cfg *config.Config, pool *pgxpool.Pool, stores *api.Stores, 
 
 	if pool != nil {
 		stores.CoreSnapshots = postgres.NewCoreSnapshotStore(pool)
+		stores.CredentialOps = postgres.NewCredentialOpStore(pool)
 	}
 
 	if f.OIDC.Enabled() {
@@ -121,6 +122,8 @@ func wireFederation(cfg *config.Config, pool *pgxpool.Pool, stores *api.Stores, 
 				caps,err:=core.Capabilities(ctx)
 				return err==nil && caps.NativeExecutionMedia
 			}
+			searchStore := aiwire.NewPostgresCoreSearchStore(postgres.NewCoreSearchStore(pool, aiwire.SnapshotCompatKey))
+			stores.CoreSearch = aiwire.NewCoreSearch(aiwire.NewCoreSearchCoreClient(core), searchStore, nil).Search
 		}
 		opts.PeerReadiness.Core = core.Readiness
 	}
@@ -144,6 +147,11 @@ func wireFederation(cfg *config.Config, pool *pgxpool.Pool, stores *api.Stores, 
 			return fmt.Errorf("federation execution coordinator: %w", err)
 		}
 		stores.ExecutionCoordinator = coord
+		if f.IsIntegrated() && coreClient != nil && pool != nil {
+			searchStore := aiwire.NewPostgresCoreSearchStore(postgres.NewCoreSearchStore(pool, aiwire.SnapshotCompatKey))
+			searchExec := aiwire.NewCoreSearchTaskExecutor(coord, postgres.NewCoreSearchTaskStore(pool), f.Delegation.RequiredACR)
+			stores.CoreSearch = aiwire.NewCoreSearch(aiwire.NewCoreSearchCoreClient(coreClient), searchStore, searchExec).Search
+		}
 		if f.IsIntegrated() && coreClient!=nil && baoClient!=nil {
 			policy,err:=aiwire.CoreEndpointPolicy(cfg.Providers.Managed.APIAIManagementConfig)
 			if err!=nil{return err}
