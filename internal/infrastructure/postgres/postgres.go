@@ -313,6 +313,7 @@ func pgConstraint(err error) string {
 // dimension does not match the profile. An integration test checks that
 // every name exists in the migrated schema.
 var foreignKeyErrors = map[string]error{
+	"core_search_tasks_snapshot_job_id_fkey":             jobs.ErrNotFound,
 	"core_native_media_links_asset_id_asset_revision_fkey": jobs.ErrNotFound,
 	"analysis_source_legacy_fkey": jobs.ErrNotFound,
 	"analysis_source_native_link_fkey": jobs.ErrNotFound,
