@@ -124,7 +124,7 @@ func (s *CoreSearchStore) SearchByStoredPost(ctx context.Context, owner string, 
 				a.id AS asset_id, l.post_id, l.ingestion_id, l.media_revision,
 				r.sha256, l.md5, r.size_bytes, l.content_type, l.verified_at,
 				ev.embedding, cs.core_resource_id, cs.core_revision_id,
-				COALESCE((SELECT sn.summary FROM semantic_snapshots sn
+				COALESCE((SELECT sn.content->>'caption' FROM semantic_snapshots sn
 				          WHERE sn.asset_id = a.id AND sn.asset_revision = r.revision
 				          ORDER BY sn.snapshot_version DESC LIMIT 1), '') AS summary
 			FROM embedding_vectors ev
@@ -233,7 +233,7 @@ func (s *CoreSearchStore) SearchByQueryVector(ctx context.Context, owner string,
 				a.id AS asset_id, l.post_id, l.ingestion_id, l.media_revision,
 				r.sha256, l.md5, r.size_bytes, l.content_type, l.verified_at,
 				ev.embedding, cs.core_resource_id, cs.core_revision_id,
-				COALESCE((SELECT sn.summary FROM semantic_snapshots sn
+				COALESCE((SELECT sn.content->>'caption' FROM semantic_snapshots sn
 				          WHERE sn.asset_id = a.id AND sn.asset_revision = r.revision
 				          ORDER BY sn.snapshot_version DESC LIMIT 1), '') AS summary
 			FROM embedding_vectors ev
