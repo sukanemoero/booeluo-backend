@@ -16,6 +16,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/sukanemoero/booeluo-backend/internal/core/federation"
 	"github.com/sukanemoero/booeluo-backend/internal/core/secrets"
@@ -29,6 +30,13 @@ type CredentialOperationStore interface {
 	CompleteOperation(ctx context.Context, principal, credName, opID string, version int) error
 	FailOperation(ctx context.Context, principal, credName, opID string) error
 	MarkAmbiguous(ctx context.Context, principal, credName, opID string) error
+}
+
+// CredentialFingerprintKeyStore optionally supplies a durable per-database
+// 32-byte HMAC key so credential idempotency survives Backend restarts and
+// works consistently across API replicas.
+type CredentialFingerprintKeyStore interface {
+	FingerprintKey(ctx context.Context) ([]byte, error)
 }
 
 type memoryCredentialOpStore struct {
@@ -96,11 +104,14 @@ var (
 	credHMACKey  [32]byte
 )
 
-func credentialIntentFingerprint(name string, resID int64, expectedVersion int, replaceBundle bool, data map[string]any) string {
-	credHMACOnce.Do(func() {
-		_, _ = rand.Read(credHMACKey[:])
-	})
-	mac := hmac.New(sha256.New, credHMACKey[:])
+func credentialIntentFingerprintWithKey(key []byte, name string, resID int64, expectedVersion int, replaceBundle bool, data map[string]any) string {
+	if len(key) == 0 {
+		credHMACOnce.Do(func() {
+			_, _ = rand.Read(credHMACKey[:])
+		})
+		key = credHMACKey[:]
+	}
+	mac := hmac.New(sha256.New, key)
 	canonical, _ := json.Marshal(struct {
 		Name            string         `json:"n"`
 		ResourceID      int64          `json:"r"`
@@ -326,9 +337,18 @@ func (s *Server) uploadCredential(w http.ResponseWriter, r *http.Request, p *pri
 	if p != nil {
 		principalName = p.name
 	}
-	fingerprint := credentialIntentFingerprint(name, resID, expectedVer, req.ReplaceBundle, data)
-
 	opStore := s.st.CredentialOps
+	var fpKey []byte
+	if keyStore, ok := opStore.(CredentialFingerprintKeyStore); ok {
+		var kerr error
+		fpKey, kerr = keyStore.FingerprintKey(r.Context())
+		if kerr != nil {
+			s.credentialProblem(w, r, http.StatusServiceUnavailable, "credential_op_store_unavailable")
+			return
+		}
+	}
+	fingerprint := credentialIntentFingerprintWithKey(fpKey, name, resID, expectedVer, req.ReplaceBundle, data)
+
 	if opStore != nil {
 		existing, inserted, err := opStore.BeginOperation(r.Context(), federation.CredentialOperation{
 			Principal:         principalName,
@@ -386,10 +406,18 @@ func (s *Server) uploadCredential(w http.ResponseWriter, r *http.Request, p *pri
 	}
 	if err != nil {
 		if opStore != nil {
+			persistCtx, persistCancel := context.WithTimeout(context.WithoutCancel(r.Context()), 2*time.Second)
+			defer persistCancel()
 			if errors.Is(err, federation.ErrSecretDenied) || errors.Is(err, federation.ErrCredentialVersionConflict) {
-				_ = opStore.FailOperation(r.Context(), principalName, name, opID)
+				if ferr := opStore.FailOperation(persistCtx, principalName, name, opID); ferr != nil {
+					// If we cannot persist the definitive failure state, keep the
+					// operation blocked as ambiguous rather than risking blind replay.
+					_ = opStore.MarkAmbiguous(persistCtx, principalName, name, opID)
+					s.credentialProblem(w, r, http.StatusBadGateway, "credential_write_ambiguous")
+					return
+				}
 			} else {
-				_ = opStore.MarkAmbiguous(r.Context(), principalName, name, opID)
+				_ = opStore.MarkAmbiguous(persistCtx, principalName, name, opID)
 				s.credentialProblem(w, r, http.StatusBadGateway, "credential_write_ambiguous")
 				return
 			}
@@ -397,10 +425,21 @@ func (s *Server) uploadCredential(w http.ResponseWriter, r *http.Request, p *pri
 		s.credentialBrokerProblem(w, r, err, "credential_write_failed", false)
 		return
 	}
+	receiptPersisted := true
 	if opStore != nil {
-		_ = opStore.CompleteOperation(r.Context(), principalName, name, opID, version)
+		persistCtx, persistCancel := context.WithTimeout(context.WithoutCancel(r.Context()), 2*time.Second)
+		defer persistCancel()
+		if cerr := opStore.CompleteOperation(persistCtx, principalName, name, opID, version); cerr != nil {
+			// Retry once on transient DB hiccup; if still failing, mark ambiguous
+			// so replays cannot duplicate writes and still return the confirmed
+			// OpenBao version with an explicit persistence_warning.
+			if cerr2 := opStore.CompleteOperation(persistCtx, principalName, name, opID, version); cerr2 != nil {
+				receiptPersisted = false
+				_ = opStore.MarkAmbiguous(persistCtx, principalName, name, opID)
+			}
+		}
 	}
-	s.writeJSON(w, r, http.StatusCreated, map[string]any{
+	resp := map[string]any{
 		"operation_id":       opID,
 		"credential_ref":     "security:" + name,
 		"credential_version": version,
@@ -408,7 +447,11 @@ func (s *Server) uploadCredential(w http.ResponseWriter, r *http.Request, p *pri
 		"has_custom_ca":      data["custom_ca_pem"] != nil,
 		"has_client_mtls":    hasCert && hasKey,
 		"replaced_bundle":    req.ReplaceBundle,
-	})
+	}
+	if !receiptPersisted {
+		resp["receipt_persisted"] = false
+	}
+	s.writeJSON(w, r, http.StatusCreated, resp)
 }
 
 func (s *Server) credentialMetadata(w http.ResponseWriter, r *http.Request, p *principal) {

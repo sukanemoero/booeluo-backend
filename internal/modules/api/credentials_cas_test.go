@@ -207,3 +207,111 @@ func TestCredentialCASIdempotencyAndAmbiguousReconciliation(t *testing.T) {
 		t.Fatalf("non-CAS broker must never be called, got %d calls", noCAS.writeCalls)
 	}
 }
+
+type durableKeyOpStore struct {
+	*memoryCredentialOpStore
+	key         []byte
+	failComplete bool
+	failFail     bool
+}
+
+func (d *durableKeyOpStore) FingerprintKey(_ context.Context) ([]byte, error) {
+	return d.key, nil
+}
+func (d *durableKeyOpStore) CompleteOperation(ctx context.Context, principal, credName, opID string, version int) error {
+	if d.failComplete {
+		return federation.ErrCoreUnavailable
+	}
+	return d.memoryCredentialOpStore.CompleteOperation(ctx, principal, credName, opID, version)
+}
+func (d *durableKeyOpStore) FailOperation(ctx context.Context, principal, credName, opID string) error {
+	if d.failFail {
+		return federation.ErrCoreUnavailable
+	}
+	return d.memoryCredentialOpStore.FailOperation(ctx, principal, credName, opID)
+}
+
+func TestCredentialIdempotencyAcrossRestartAndPersistenceFailures(t *testing.T) {
+	claims := federation.VerifiedToken{
+		Issuer:  "https://sec.example",
+		Subject: "alice",
+		Scopes:  []string{"core.registry.write"},
+	}
+	owner, err := claims.PrincipalKey()
+	if err != nil {
+		t.Fatal(err)
+	}
+	sharedKey := []byte("0123456789abcdef0123456789abcdef")
+	opStore := &durableKeyOpStore{
+		memoryCredentialOpStore: newMemoryCredentialOpStore(),
+		key:                     sharedKey,
+	}
+	broker := &stubCASBroker{}
+	makeSrv := func() *Server {
+		return &Server{
+			opts: Options{
+				AuthMode:     federation.AuthModeIntegrated,
+				MaxBodyBytes: 64 << 10,
+				CoreTokenVerifier: stubTokenVerifier{fn: func(_ context.Context, _ string) (federation.VerifiedToken, error) {
+					return claims, nil
+				}},
+			},
+			st: Stores{
+				CoreMedia:          stubCoreMediaAuthz{allow: true},
+				OpenBaoCredentials: broker,
+				CredentialOps:      opStore,
+			},
+		}
+	}
+	p := &principal{name: owner}
+	post := func(srv *Server, body []byte) *httptest.ResponseRecorder {
+		req := httptest.NewRequest(http.MethodPost, "/v1/credentials/conn_9", bytes.NewReader(body))
+		req.SetPathValue("name", "conn_9")
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("X-Core-Resource-Id", "9")
+		req.Header.Set("X-Core-Bearer-Token", "core-tok")
+		rec := httptest.NewRecorder()
+		srv.uploadCredential(rec, req, p)
+		return rec
+	}
+
+	// 1. Server instance 1 commits op-restart-1.
+	payload := []byte(`{"api_key":"restart-proof-key","expected_version":0,"operation_id":"op-restart-1"}`)
+	rec := post(makeSrv(), payload)
+	if rec.Code != http.StatusCreated || broker.writeCalls != 1 {
+		t.Fatalf("initial write: code=%d writes=%d", rec.Code, broker.writeCalls)
+	}
+
+	// 2. Simulate Backend restart by mutating process-ephemeral credHMACKey and constructing a new Server.
+	credHMACKey[0] ^= 0xff
+	rec = post(makeSrv(), payload)
+	if rec.Code != http.StatusOK || broker.writeCalls != 1 {
+		t.Fatalf("replay after restart must return 200 without re-writing OpenBao: code=%d writes=%d body=%s", rec.Code, broker.writeCalls, rec.Body.String())
+	}
+
+	// 3. CompleteOperation persistence failure returns confirmed version with receipt_persisted=false
+	// and marks operation ambiguous so replay blocks with 409 (never duplicate write).
+	opStore.failComplete = true
+	payload2 := []byte(`{"api_key":"persist-fail-key","expected_version":1,"replace_bundle":true,"operation_id":"op-persist-fail"}`)
+	rec = post(makeSrv(), payload2)
+	if rec.Code != http.StatusCreated || broker.writeCalls != 2 {
+		t.Fatalf("write with CompleteOperation failure: code=%d writes=%d body=%s", rec.Code, broker.writeCalls, rec.Body.String())
+	}
+	var bodyMap map[string]any
+	if err := json.Unmarshal(rec.Body.Bytes(), &bodyMap); err != nil || bodyMap["receipt_persisted"] != false {
+		t.Fatalf("expected receipt_persisted=false in response, got %s", rec.Body.String())
+	}
+	opStore.failComplete = false
+	rec = post(makeSrv(), payload2)
+	if rec.Code != http.StatusConflict || broker.writeCalls != 2 {
+		t.Fatalf("replay after CompleteOperation failure must block 409 without duplicate write: code=%d writes=%d", rec.Code, broker.writeCalls)
+	}
+
+	// 4. FailOperation persistence failure on ErrSecretDenied returns 502 credential_write_ambiguous.
+	opStore.failFail = true
+	broker.nextErr = federation.ErrSecretDenied
+	rec = post(makeSrv(), []byte(`{"api_key":"denied-persist-fail","expected_version":2,"replace_bundle":true,"operation_id":"op-fail-persist"}`))
+	if rec.Code != http.StatusBadGateway {
+		t.Fatalf("FailOperation persistence failure must return 502 ambiguous, got %d (%s)", rec.Code, rec.Body.String())
+	}
+}

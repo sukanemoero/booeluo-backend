@@ -2,7 +2,9 @@ package postgres
 
 import (
 	"context"
+	"crypto/rand"
 	"errors"
+	"sync"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -11,9 +13,12 @@ import (
 )
 
 // CredentialOpStore provides PostgreSQL-backed durable idempotency and
-// ambiguous-write tracking for write-only credential mutations.
+// ambiguous-write tracking for write-only credential mutations, including a
+// durable per-database HMAC key so idempotency survives Backend restarts.
 type CredentialOpStore struct {
-	pool *pgxpool.Pool
+	pool      *pgxpool.Pool
+	pepperMu  sync.Mutex
+	pepperKey []byte
 }
 
 func NewCredentialOpStore(pool *pgxpool.Pool) *CredentialOpStore {
@@ -21,6 +26,40 @@ func NewCredentialOpStore(pool *pgxpool.Pool) *CredentialOpStore {
 		return nil
 	}
 	return &CredentialOpStore{pool: pool}
+}
+
+// FingerprintKey returns the durable 32-byte per-database HMAC key used to
+// fingerprint credential write intents across Backend restarts and replicas.
+func (s *CredentialOpStore) FingerprintKey(ctx context.Context) ([]byte, error) {
+	s.pepperMu.Lock()
+	if len(s.pepperKey) == 32 {
+		cp := append([]byte(nil), s.pepperKey...)
+		s.pepperMu.Unlock()
+		return cp, nil
+	}
+	s.pepperMu.Unlock()
+
+	candidate := make([]byte, 32)
+	if _, err := rand.Read(candidate); err != nil {
+		return nil, err
+	}
+	if _, err := s.pool.Exec(ctx, `
+		INSERT INTO credential_operation_pepper (id, pepper)
+		VALUES (1, $1)
+		ON CONFLICT (id) DO NOTHING`, candidate); err != nil {
+		return nil, err
+	}
+	var key []byte
+	if err := s.pool.QueryRow(ctx, `SELECT pepper FROM credential_operation_pepper WHERE id = 1`).Scan(&key); err != nil {
+		return nil, err
+	}
+	if len(key) != 32 {
+		return nil, errors.New("postgres: invalid credential_operation_pepper length")
+	}
+	s.pepperMu.Lock()
+	s.pepperKey = append([]byte(nil), key...)
+	s.pepperMu.Unlock()
+	return key, nil
 }
 
 // BeginOperation atomically inserts a pending credential operation or returns
@@ -70,13 +109,19 @@ func (s *CredentialOpStore) BeginOperation(ctx context.Context, op federation.Cr
 }
 
 func (s *CredentialOpStore) CompleteOperation(ctx context.Context, principal, credName, opID string, version int) error {
-	_, err := s.pool.Exec(ctx, `
+	tag, err := s.pool.Exec(ctx, `
 		UPDATE credential_operations
 		SET state = 'committed', credential_version = $4, updated_at = now()
 		WHERE principal = $1 AND credential_name = $2 AND operation_id = $3`,
 		principal, credName, opID, version,
 	)
-	return err
+	if err != nil {
+		return err
+	}
+	if tag.RowsAffected() != 1 {
+		return errors.New("postgres: credential_operations row missing on complete")
+	}
+	return nil
 }
 
 func (s *CredentialOpStore) FailOperation(ctx context.Context, principal, credName, opID string) error {

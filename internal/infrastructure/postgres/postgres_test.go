@@ -84,6 +84,7 @@ func TestLoadMigrations(t *testing.T) {
 		"budget_operator_and_native_regions",
 		"credential_operations",
 		"core_search_tasks",
+		"credential_op_pepper",
 	}
 	if len(ms) != len(wantNames) {
 		t.Fatalf("embedded migration count = %d, want %d", len(ms), len(wantNames))
