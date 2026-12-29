@@ -82,6 +82,9 @@ type CallSpec struct {
 	Purpose      string
 	Price        string
 	Bounds       string
+	// LogicalID overrides the default job/step-derived logical ID for non-job
+	// provider calls (e.g., synchronous Core Search query embedding and rerank).
+	LogicalID    string
 	Task         worker.Task
 	// Transfer and AssetIDs identify all assets in this request. Managed
 	// dispatch rechecks these at the actual HTTP boundary, after reservation.
@@ -96,10 +99,14 @@ func (g Guard) Run(ctx context.Context, s CallSpec, call budget.Call) (budget.Se
 	routing, _ := json.Marshal(s.Routing)
 	summary := inputSummaryWithCompletionLimit(s.InputSummary, s.Profile.Params, s.RequestClass)
 	t := s.Task
+	logicalID := s.LogicalID
+	if logicalID == "" {
+		logicalID = budget.LogicalID(string(s.Capability), t.Job.ID, t.Step.ID)
+	}
 	rec := budget.RequestRecord{
 		Capability: s.Capability, RequestClass: s.RequestClass, Connection: g.Connection, Dialect: g.Dialect,
 		ProfileID: s.Profile.ID, Model: s.Profile.Model, Routing: routing,
-		LogicalID:    budget.LogicalID(string(s.Capability), t.Job.ID, t.Step.ID),
+		LogicalID:    logicalID,
 		EstimatedUSD: s.EstimatedUSD, InputDigest: s.InputDigest, InputSummary: summary,
 		JobID: t.Job.ID, StepID: t.Step.ID, Attempt: t.Lease.Attempt, FencingToken: t.Lease.FencingToken,
 	}

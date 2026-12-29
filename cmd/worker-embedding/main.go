@@ -345,6 +345,7 @@ func serve(ctx context.Context, cfg *config.Config, log *slog.Logger) (err error
 				Resolver: snapshotCreds,
 				Pool:     corePool,
 				Policy:   pol,
+				Profiles: profiles,
 				Deps: aiwire.Deps{
 					Ledger: func(account string) (budget.Ledger, error) {
 						return postgres.NewBudgetLedger(pool, account)

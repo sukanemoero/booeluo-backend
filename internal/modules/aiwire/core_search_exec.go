@@ -17,12 +17,12 @@ import (
 	"github.com/sukanemoero/booeluo-backend/internal/core/provider"
 	"github.com/sukanemoero/booeluo-backend/internal/core/secrets"
 	"github.com/sukanemoero/booeluo-backend/internal/infrastructure/aiendpoint"
+	"github.com/sukanemoero/booeluo-backend/internal/infrastructure/budget"
 	"github.com/sukanemoero/booeluo-backend/internal/infrastructure/coreclient"
 	"github.com/sukanemoero/booeluo-backend/internal/infrastructure/postgres"
 	"github.com/sukanemoero/booeluo-backend/internal/infrastructure/providers"
 	"github.com/sukanemoero/booeluo-backend/internal/modules/execution"
 	"github.com/sukanemoero/booeluo-backend/internal/modules/providerstep"
-	"github.com/sukanemoero/booeluo-backend/internal/runtime/worker"
 )
 
 // CoreSearchCoreAdapter adapts *coreclient.Client to CoreSearchCoreClient.
@@ -285,8 +285,11 @@ type CoreSearchWorker struct {
 	Resolver *execution.SnapshotCredentialResolver
 	Pool     *execution.CoreClientPool
 	Policy   aiendpoint.DynamicPolicy
-	Deps     Deps
-	Log      *slog.Logger
+	Profiles interface {
+		Register(ctx context.Context, p jobs.Profile) (bool, error)
+	}
+	Deps Deps
+	Log  *slog.Logger
 }
 
 func (w *CoreSearchWorker) Run(ctx context.Context) error {
@@ -353,12 +356,15 @@ func (w *CoreSearchWorker) executeTask(ctx context.Context, task postgres.CoreSe
 	if err := BindCoreBudget(ctx, binding, w.Policy, w.Deps); err != nil {
 		return nil, "budget_gate_failed", err
 	}
-
-	syntheticTask := worker.Task{
-		Job:   jobs.Job{ID: task.SnapshotJobID},
-		Step:  jobs.Step{ID: task.ID},
-		Lease: jobs.Lease{Attempt: 1, FencingToken: 1},
+	if w.Profiles != nil {
+		if _, err := w.Profiles.Register(ctx, binding.Profile); err != nil {
+			return nil, "profile_register_failed", err
+		}
 	}
+
+	// Core Search tasks are not rows in jobs/job_steps; leave Task empty so
+	// provider_requests stores NULLs for job/step/attempt/fencing FKs while
+	// keeping a deterministic LogicalID for budget enforcement.
 	transferAuthz := searchTransferChecker{gate: w.Gate, jobID: task.SnapshotJobID}
 
 	switch task.Kind {
@@ -389,7 +395,7 @@ func (w *CoreSearchWorker) executeTask(ctx context.Context, task postgres.CoreSe
 			InputSummary: map[string]any{"kind": "embed_text", "bytes": len(p.QueryText)},
 			Purpose:      "core_search_embed_text",
 			Price:        binding.Prices.Snapshot,
-			Task:         syntheticTask,
+			LogicalID:    budget.LogicalID(string(jobs.CapabilityEmbedding), task.SnapshotJobID, task.ID),
 			Transfer:     transferAuthz,
 			AssetIDs:     []string{task.SnapshotJobID},
 		}, func(callCtx context.Context) (provider.CallInfo, json.RawMessage, error) {
@@ -445,7 +451,7 @@ func (w *CoreSearchWorker) executeTask(ctx context.Context, task postgres.CoreSe
 			InputSummary: map[string]any{"kind": "rerank", "docs": len(p.Documents), "top_n": req.TopN},
 			Purpose:      "core_search_rerank",
 			Price:        binding.Prices.Snapshot,
-			Task:         syntheticTask,
+			LogicalID:    budget.LogicalID(string(jobs.CapabilityRerank), task.SnapshotJobID, task.ID),
 			Transfer:     transferAuthz,
 			AssetIDs:     []string{task.SnapshotJobID},
 		}, func(callCtx context.Context) (provider.CallInfo, json.RawMessage, error) {
