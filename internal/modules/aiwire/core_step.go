@@ -136,12 +136,16 @@ func (s *CoreStep) Handle(ctx context.Context, t worker.Task) (worker.Commit, er
 			}
 			credRef, _ := settings["credential_ref"].(string)
 			tlsPolicyRef, _ := settings["tls_policy_ref"].(string)
-			credVer := 0
+			credVer := connRev.CredentialVersion
 			switch v := settings["credential_version"].(type) {
 			case float64:
-				credVer = int(v)
+				if v > 0 {
+					credVer = int(v)
+				}
 			case int:
-				credVer = v
+				if v > 0 {
+					credVer = v
+				}
 			}
 			tlsPolicyVer := 0
 			switch v := settings["tls_policy_version"].(type) {
@@ -149,6 +153,10 @@ func (s *CoreStep) Handle(ctx context.Context, t worker.Task) (worker.Commit, er
 				tlsPolicyVer = int(v)
 			case int:
 				tlsPolicyVer = v
+			}
+			connectTimeout := 10 * time.Second
+			if secs, ok := settings["connect_timeout_seconds"].(float64); ok && secs > 0 && secs <= 30 {
+				connectTimeout = time.Duration(secs) * time.Second
 			}
 			timeout := 30 * time.Second
 			if secs, ok := settings["read_timeout_seconds"].(float64); ok && secs > 0 && secs <= 120 {
@@ -171,6 +179,9 @@ func (s *CoreStep) Handle(ctx context.Context, t worker.Task) (worker.Commit, er
 				TLSPolicyVersion:     tlsPolicyVer,
 				TLSMaterialHash:      tlsHash,
 				Endpoint:             endpoint,
+				EndpointPolicy:       scope,
+				ConnectTimeout:       connectTimeout,
+				ReadTimeout:          timeout,
 			}
 			httpClient, _, err := s.Pool.ClientForJob(ctx, t.Job.ID, key, tlsMat, timeout)
 			if err != nil {

@@ -58,19 +58,7 @@ func coreRouting(settings map[string]any) (providers.Routing, error) {
 	return r, nil
 }
 
-func resolveCoreRouting(connection, model map[string]any, dialect providers.Dialect) (providers.Routing, error) {
-	base, err := coreRouting(connection)
-	if err != nil {
-		return base, err
-	}
-	override, err := coreRouting(model)
-	if err != nil {
-		return base, err
-	}
-	if connection["zero_data_retention"] == true {
-		yes := true
-		base.ZDR = &yes
-	}
+func narrowRouting(base providers.Routing, override providers.Routing) (providers.Routing, error) {
 	if len(override.Only) > 0 {
 		for _, slug := range override.Only {
 			if len(base.Only) > 0 && !slices.Contains(base.Only, slug) {
@@ -92,6 +80,36 @@ func resolveCoreRouting(connection, model map[string]any, dialect providers.Dial
 	}
 	if override.DataCollection != "" {
 		base.DataCollection = override.DataCollection
+	}
+	return base, nil
+}
+
+func resolveCoreRouting(connection, model, bindingRouting map[string]any, dialect providers.Dialect) (providers.Routing, error) {
+	base, err := coreRouting(connection)
+	if err != nil {
+		return base, err
+	}
+	override, err := coreRouting(model)
+	if err != nil {
+		return base, err
+	}
+	if connection["zero_data_retention"] == true {
+		yes := true
+		base.ZDR = &yes
+	}
+	base, err = narrowRouting(base, override)
+	if err != nil {
+		return base, err
+	}
+	if len(bindingRouting) > 0 {
+		roleOverride, err := coreRouting(map[string]any{"routing": bindingRouting})
+		if err != nil {
+			return base, err
+		}
+		base, err = narrowRouting(base, roleOverride)
+		if err != nil {
+			return base, err
+		}
 	}
 	if dialect == providers.DialectOpenRouter {
 		if len(base.Only) == 0 {

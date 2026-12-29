@@ -267,6 +267,78 @@ paths:
         '403': {$ref: '#/components/responses/Forbidden'}
         '409': {$ref: '#/components/responses/Conflict'}
         '503': {$ref: '#/components/responses/Unavailable'}
+  /v1/core/search:
+    post:
+      tags: [jobs]
+      operationId: searchCoreProfile
+      summary: Execute an authorized Search Profile query (stored-vector, text query, or image query) with optional Rerank
+      parameters:
+        - {name: X-Core-Delegation-Token, in: header, required: true, schema: {type: string}}
+      responses:
+        '200': {description: Verified owner-scoped search hits and stage metrics}
+        '400': {description: Invalid search request}
+        '401': {description: Missing or invalid credentials}
+        '403': {description: Forbidden}
+        '422': {description: Missing or incompatible vector space}
+  /v1/core/graph:
+    post:
+      tags: [jobs]
+      operationId: getNativeGraph
+      summary: Derive an owner-scoped, live-Core-authorized native similarity neighborhood graph and 2D Atlas layout
+      parameters:
+        - {name: X-Core-Delegation-Token, in: header, required: true, schema: {type: string}}
+      responses:
+        '200': {description: Verified owner-scoped native graph nodes and edges}
+        '400': {description: Invalid native graph request}
+        '401': {description: Missing or invalid credentials}
+        '403': {description: Forbidden}
+        '422': {description: Missing native vector}
+  /v1/admin/budgets:
+    get:
+      tags: [system]
+      operationId: listAdminBudgets
+      summary: List operator-managed Backend budget accounts (requires Backend admin scope)
+      responses:
+        '200': {description: Durable budget account summaries}
+        '401': {description: Missing or invalid credentials}
+        '403': {description: Operator admin scope required}
+  /v1/admin/budgets/{account}:
+    get:
+      tags: [system]
+      operationId: getAdminBudget
+      summary: Inspect a single budget account, audit events, and unresolved reservations
+      parameters:
+        - {name: account, in: path, required: true, schema: {type: string}}
+      responses:
+        '200': {description: Budget account detail}
+        '401': {description: Missing or invalid credentials}
+        '403': {description: Operator admin scope required}
+        '404': {description: Budget account not found}
+    put:
+      tags: [system]
+      operationId: upsertAdminBudget
+      summary: Transactionally create or update operator budget caps without resetting historical spend
+      parameters:
+        - {name: account, in: path, required: true, schema: {type: string}}
+      responses:
+        '200': {description: Budget limits updated}
+        '201': {description: Budget account created}
+        '401': {description: Missing or invalid credentials}
+        '403': {description: Operator admin scope required}
+        '409': {description: Cumulative cap cannot be lowered below committed spend}
+  /v1/admin/budgets/{account}/reservations/{id}/resolve:
+    post:
+      tags: [system]
+      operationId: resolveAdminBudgetReservation
+      summary: Reconcile an unknown budget reservation with operator evidence
+      parameters:
+        - {name: account, in: path, required: true, schema: {type: string}}
+        - {name: id, in: path, required: true, schema: {type: string}}
+      responses:
+        '200': {description: Reservation resolved}
+        '401': {description: Missing or invalid credentials}
+        '403': {description: Operator admin scope required}
+        '404': {description: Reservation not found}
   /v1/core/posts/{post_id}/similar:
     post:
       tags: [jobs]

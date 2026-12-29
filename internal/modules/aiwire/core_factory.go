@@ -126,15 +126,45 @@ func resolveRegistryBinding(graph federation.RuntimeContext, role string, creds 
 		return nil, errors.New("aiwire: model_code is empty")
 	}
 
-	dialect,err:=coreDialect(connSettings)
-	if err!=nil{return nil,err}
-	if a, exists := connSettings["auth"]; exists && a != "bearer" {
+	dialect, err := coreDialect(connSettings)
+	if err != nil {
+		return nil, err
+	}
+	authMode := "bearer"
+	if connSettings["protocol"] == "http-json" {
+		authMode = "none"
+	}
+	if a, exists := connSettings["auth"]; exists {
+		s, ok := a.(string)
+		if !ok {
+			return nil, errors.New("aiwire: invalid auth setting")
+		}
+		authMode = s
+	}
+	authHeaderName, _ := connSettings["auth_header_name"].(string)
+	switch authMode {
+	case "bearer":
+		if authHeaderName != "" {
+			return nil, errors.New("aiwire: auth_header_name is forbidden for bearer auth")
+		}
+	case "api_key_header":
+		if connSettings["protocol"] == "http-json" || dialect == providers.DialectOllamaNative {
+			return nil, errors.New("aiwire: api_key_header is not supported on this transport/dialect")
+		}
+		if err := federation.ValidateAuthHeaderName(authHeaderName); err != nil {
+			return nil, err
+		}
+	case "none":
+		if connSettings["protocol"] != "http-json" {
+			return nil, errors.New("aiwire: auth=none is only permitted for loopback http-json")
+		}
+	default:
 		return nil, errors.New("aiwire: selected authentication has no snapshot adapter")
 	}
 	if connSettings["enabled"] == false {
 		return nil, errors.New("aiwire: connection is disabled")
 	}
-	routing, err := resolveCoreRouting(connSettings, modelSettings, dialect)
+	routing, err := resolveCoreRouting(connSettings, modelSettings, matched.EffectiveRouting, dialect)
 	if err != nil {
 		return nil, err
 	}
@@ -155,15 +185,15 @@ func resolveRegistryBinding(graph federation.RuntimeContext, role string, creds 
 		key = mat.Value
 	}
 
-	// Parameter precedence: model default_params -> model max_output_tokens -> effective_parameters
+	// Parameter precedence: model max_output_tokens ceiling -> model default_params -> profile/binding effective_parameters
 	effParams := make(map[string]any)
+	if mot, ok := modelSettings["max_output_tokens"].(float64); ok && mot > 0 {
+		effParams["max_output_tokens"] = int(mot)
+	}
 	if dp, ok := modelSettings["default_params"].(map[string]any); ok {
 		for k, v := range dp {
 			effParams[k] = v
 		}
-	}
-	if mot, ok := modelSettings["max_output_tokens"].(float64); ok && mot > 0 {
-		effParams["max_output_tokens"] = int(mot)
 	}
 	ep := matched.EffectiveParameters
 	if ep.Temperature != nil {
@@ -198,7 +228,10 @@ func resolveRegistryBinding(graph federation.RuntimeContext, role string, creds 
 	if modelLimit > 0 && maxTokens > int(modelLimit) {
 		return nil, errors.New("aiwire: effective output tokens exceed model limit")
 	}
-	if contextWindow > 0 && maxTokens > int(contextWindow) && role != "embedding" && role != "rerank" {
+	if contextWindow > 0 && maxTokens > int(contextWindow) &&
+		role != "embedding" && role != "query_embedding" && role != "rerank" &&
+		role != jobs.BindingSemantic && role != jobs.BindingAffective &&
+		role != jobs.BindingSubject && role != jobs.BindingRegionEmbedding && role != jobs.BindingEnriched {
 		return nil, errors.New("aiwire: effective output tokens exceed context window")
 	}
 	temperature, _ := effParams["temperature"].(float64)
@@ -216,14 +249,20 @@ func resolveRegistryBinding(graph federation.RuntimeContext, role string, creds 
 		target = "custom"
 	}
 	conn := providers.Connection{
-		Name:         connName,
-		Target:       target,
-		Dialect:      dialect,
-		BaseURL:      endpoint,
-		Capabilities: caps,
+		Name:              connName,
+		Target:            target,
+		Dialect:           dialect,
+		BaseURL:           endpoint,
+		AuthMode:          authMode,
+		AuthHeaderName:    authHeaderName,
+		Capabilities:      caps,
 		AllowLoopbackHTTP: connSettings["protocol"] == "http-json" && credRef == "" && key.Empty(),
 	}
-	if limit, ok := connSettings["max_request_bytes"].(float64); ok && limit >= 1024 && limit <= 16777216 {
+	if rawLimit, exists := connSettings["max_request_bytes"]; exists {
+		limit, ok := rawLimit.(float64)
+		if !ok || limit < 1024 || limit > 16777216 {
+			return nil, errors.New("aiwire: max_request_bytes out of bounds")
+		}
 		conn.MaxRequestBytes = int64(limit)
 	}
 	var cl *providers.Client
@@ -246,6 +285,9 @@ func resolveRegistryBinding(graph federation.RuntimeContext, role string, creds 
 		}
 		if image, ok := pm["image_per_1m_usd"].(float64); ok && image >= 0 {
 			prices.ImagePerM = strconv.FormatFloat(image, 'f', -1, 64)
+		}
+		if reqUSD, ok := pm["request_usd"].(float64); ok && reqUSD >= 0 {
+			prices.RequestUSD = strconv.FormatFloat(reqUSD, 'f', -1, 64)
 		}
 		if prov, ok := pm["provenance"].(string); ok {
 			prices.Snapshot = prov

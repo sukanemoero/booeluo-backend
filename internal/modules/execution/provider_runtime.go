@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"sync"
+	"time"
 
 	"github.com/sukanemoero/booeluo-backend/internal/core/federation"
 	"github.com/sukanemoero/booeluo-backend/internal/infrastructure/coreclient"
@@ -26,7 +27,7 @@ type JobCanceler interface {
 }
 
 // ClientPoolKey identifies a cached provider client across strict
-// authorization, credential version, and TLS policy boundaries.
+// authorization, credential version, endpoint policy, timeout, and TLS boundaries.
 type ClientPoolKey struct {
 	ConnectionRevisionID int64
 	CredentialRef        string
@@ -35,6 +36,9 @@ type ClientPoolKey struct {
 	TLSPolicyVersion     int
 	TLSMaterialHash      string
 	Endpoint             string
+	EndpointPolicy       string
+	ConnectTimeout       time.Duration
+	ReadTimeout          time.Duration
 }
 
 // DispatchGate enforces Core's authoritative live authorization check before

@@ -23,7 +23,7 @@ import (
 
 const maxOpenBaoResponseBytes = 64 << 10
 
-var safeVaultSegmentRe = regexp.MustCompile(`^[a-zA-Z0-9_-]{1,64}(/[a-zA-Z0-9_-]{1,64})*$`)
+var safeVaultSegmentRe = regexp.MustCompile(`^[a-zA-Z0-9_-]{1,96}(/[a-zA-Z0-9_-]{1,96})*$`)
 
 // OpenBaoConfig configures OpenBao 2.7.4 native certificate authentication and
 // scoped, version-pinned KV v2 secret resolution.
@@ -402,6 +402,12 @@ func (c *OpenBaoClient) secretPathFor(name string) string {
 // WriteSecret creates a new KV v2 version under the configured prefix (write-only).
 // Returns the new version number and never returns secret bytes.
 func (c *OpenBaoClient) WriteSecret(ctx context.Context, name string, data map[string]any) (int, error) {
+	return c.WriteSecretCAS(ctx, name, data, nil)
+}
+
+// WriteSecretCAS creates a new KV v2 version with optional check-and-set version
+// fencing (cas != nil). Returns federation.ErrCredentialVersionConflict on CAS mismatch.
+func (c *OpenBaoClient) WriteSecretCAS(ctx context.Context, name string, data map[string]any, cas *int) (int, error) {
 	if !safeVaultSegmentRe.MatchString(name) || strings.Contains(name, "/") {
 		return 0, fmt.Errorf("%w: invalid credential name", federation.ErrSecretDenied)
 	}
@@ -409,7 +415,14 @@ func (c *OpenBaoClient) WriteSecret(ctx context.Context, name string, data map[s
 		return 0, errors.New("securityclient: secret payload must not be empty")
 	}
 	endpoint := fmt.Sprintf("%s/v1/%s/data/%s", c.baseURL, c.cfg.KVMount, c.secretPathFor(name))
-	bodyBytes, err := json.Marshal(map[string]any{"data": data})
+	payload := map[string]any{"data": data}
+	if cas != nil {
+		if *cas < 0 {
+			return 0, errors.New("securityclient: cas version must be >= 0")
+		}
+		payload["options"] = map[string]any{"cas": *cas}
+	}
+	bodyBytes, err := json.Marshal(payload)
 	if err != nil {
 		return 0, err
 	}
@@ -440,6 +453,9 @@ func (c *OpenBaoClient) WriteSecret(ctx context.Context, name string, data map[s
 		if resp.StatusCode == http.StatusForbidden {
 			return 0, fmt.Errorf("%w: openbao denied secret write", federation.ErrSecretDenied)
 		}
+		if resp.StatusCode == http.StatusBadRequest && cas != nil && strings.Contains(strings.ToLower(string(raw)), "check-and-set") {
+			return 0, fmt.Errorf("%w: openbao check-and-set mismatch", federation.ErrCredentialVersionConflict)
+		}
 		if resp.StatusCode != http.StatusOK {
 			return 0, fmt.Errorf("%w: openbao write HTTP %d", federation.ErrSecurityUnavailable, resp.StatusCode)
 		}
@@ -454,6 +470,35 @@ func (c *OpenBaoClient) WriteSecret(ctx context.Context, name string, data map[s
 		return out.Data.Version, nil
 	}
 	return 0, federation.ErrSecretDenied
+}
+
+// OpenBaoWriter restricts an OpenBaoClient to write-only, metadata, and destroy
+// methods so management/API surfaces cannot invoke ResolvePinned.
+type OpenBaoWriter struct {
+	inner *OpenBaoClient
+}
+
+func NewOpenBaoWriter(c *OpenBaoClient) *OpenBaoWriter {
+	if c == nil {
+		return nil
+	}
+	return &OpenBaoWriter{inner: c}
+}
+
+func (w *OpenBaoWriter) WriteSecret(ctx context.Context, name string, data map[string]any) (int, error) {
+	return w.inner.WriteSecret(ctx, name, data)
+}
+
+func (w *OpenBaoWriter) WriteSecretCAS(ctx context.Context, name string, data map[string]any, cas *int) (int, error) {
+	return w.inner.WriteSecretCAS(ctx, name, data, cas)
+}
+
+func (w *OpenBaoWriter) ReadMetadata(ctx context.Context, name string) (SecretMetadata, error) {
+	return w.inner.ReadMetadata(ctx, name)
+}
+
+func (w *OpenBaoWriter) DestroyVersion(ctx context.Context, name string, version int) error {
+	return w.inner.DestroyVersion(ctx, name, version)
 }
 
 // ReadMetadata fetches non-secret KV v2 metadata (versions/timestamps/destroyed state).

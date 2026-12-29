@@ -94,7 +94,7 @@ func wireFederation(cfg *config.Config, pool *pgxpool.Pool, stores *api.Stores, 
 			return fmt.Errorf("federation openbao: %w", err)
 		}
 		baoClient = bao
-		stores.OpenBaoCredentials = bao
+		stores.OpenBaoCredentials = securityclient.NewOpenBaoWriter(bao)
 		opts.PeerReadiness.SecurityOpenBao = bao.CheckReadiness
 	}
 
@@ -110,6 +110,7 @@ func wireFederation(cfg *config.Config, pool *pgxpool.Pool, stores *api.Stores, 
 		coreClient = core
 		stores.CoreMedia = core
 		if f.IsIntegrated() && pool != nil {
+			stores.BudgetAdmin = postgres.NewBudgetAdminStore(pool)
 			stores.NativeMediaSource = core
 			links := postgres.NewNativeMediaLinkStore(pool)
 			stores.NativeMediaLinks = links

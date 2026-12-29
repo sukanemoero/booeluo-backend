@@ -14,7 +14,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"net/url"
 	"regexp"
 	"slices"
 	"strings"
@@ -268,12 +267,13 @@ type Binding struct {
 
 // EffectiveBinding matches Core OpenAPI ExecutionSnapshot.effective_bindings[].
 type EffectiveBinding struct {
-	ModelRevisionID     int64       `json:"model_revision_id"`
-	Role                string      `json:"role"`
-	Priority            int         `json:"priority"`
-	Required            *bool       `json:"required,omitempty"`
-	Overrides           *Parameters `json:"overrides,omitempty"`
-	EffectiveParameters Parameters  `json:"effective_parameters"`
+	ModelRevisionID     int64          `json:"model_revision_id"`
+	Role                string         `json:"role"`
+	Priority            int            `json:"priority"`
+	Required            *bool          `json:"required,omitempty"`
+	Overrides           *Parameters    `json:"overrides,omitempty"`
+	EffectiveParameters Parameters     `json:"effective_parameters"`
+	EffectiveRouting    map[string]any `json:"effective_routing,omitempty"`
 }
 
 // RegistryRevision matches Core OpenAPI ExecutionSnapshot.revisions[].
@@ -616,62 +616,18 @@ type MediaPublicationPort interface {
 // ValidateRegistryConnection is shared by execution snapshots and read-only
 // runtime diagnostics; an editor-valid setting may still lack an adapter.
 func ValidateRegistryConnection(rev RegistryRevision) error {
-	var raw map[string]any
-	if err := json.Unmarshal(rev.Settings, &raw); err != nil {
-		return fmt.Errorf("%w: invalid connection settings JSON", ErrInvalidSnapshot)
+	if rev.CredentialVersion < 0 {
+		return fmt.Errorf("%w: credential_version must be >= 1 when present", ErrInvalidSnapshot)
 	}
-	for k := range raw {
-		switch k {
-		case "protocol", "endpoint", "credential_ref", "credential_version",
-			"provider", "dialect", "auth", "tls_policy_ref", "endpoint_policy",
-			"connect_timeout_seconds", "read_timeout_seconds", "max_request_bytes",
-			"capabilities", "enabled", "schema_version", "routing", "zero_data_retention":
-		default:
-			// Reject unexpected fields such as api_key, secret, password, token.
-			return fmt.Errorf("%w: unexpected connection setting key %q", ErrInvalidSnapshot, k)
-		}
-	}
-	if version, exists := raw["schema_version"]; exists && version != float64(1) {
-		return fmt.Errorf("%w: unsupported connection schema_version", ErrInvalidSnapshot)
-	}
-	if zdr, exists := raw["zero_data_retention"]; exists {
-		if _, ok := zdr.(bool); !ok {
-			return fmt.Errorf("%w: zero_data_retention must be boolean", ErrInvalidSnapshot)
-		}
-	}
-	if policy, exists := raw["endpoint_policy"]; exists && policy != "public" && policy != "private_approved" {
-		return fmt.Errorf("%w: invalid endpoint_policy", ErrInvalidSnapshot)
-	}
-	if routing, exists := raw["routing"]; exists && !validSnapshotRouting(routing) {
-		return fmt.Errorf("%w: invalid connection routing policy", ErrInvalidSnapshot)
+	if err := ValidateRegistrySettings("connection", rev.Settings, true); err != nil {
+		return err
 	}
 	var cs ConnectionSettings
 	if err := json.Unmarshal(rev.Settings, &cs); err != nil {
 		return fmt.Errorf("%w: connection settings: %v", ErrInvalidSnapshot, err)
 	}
-	if cs.CredentialVersion < 0 || rev.CredentialVersion < 0 {
-		return fmt.Errorf("%w: credential_version must be >= 1 when present", ErrInvalidSnapshot)
-	}
-	if cs.Protocol=="http-json" {
-		if raw["endpoint_policy"] == "public" { return fmt.Errorf("%w: loopback HTTP cannot have public endpoint_policy", ErrInvalidSnapshot) }
-		u,err:=url.Parse(cs.Endpoint)
-		if err!=nil||u.Scheme!="http"||u.Host==""||u.User!=nil||u.RawQuery!=""||u.Fragment!=""||u.ForceQuery||
-			(u.Hostname()!="localhost"&&u.Hostname()!="127.0.0.1"&&u.Hostname()!="::1")||cs.CredentialRef!=""||cs.CredentialVersion!=0||rev.CredentialVersion!=0 {
-			return fmt.Errorf("%w: HTTP requires an unauthenticated loopback endpoint",ErrInvalidSnapshot)
-		}
-		for _,k:=range []string{"credential_ref","credential_version","tls_policy_ref"}{if _,exists:=raw[k];exists{return fmt.Errorf("%w: HTTP cannot carry credential or TLS references",ErrInvalidSnapshot)}}
-		if a,exists:=raw["auth"];exists&&a!="bearer"{return fmt.Errorf("%w: HTTP cannot use API-key header auth",ErrInvalidSnapshot)}
-		return nil
-	}
-	if cs.Protocol != "https-json" {
-		return fmt.Errorf("%w: unsupported connection protocol %q", ErrInvalidSnapshot, cs.Protocol)
-	}
-	u, err := url.Parse(cs.Endpoint)
-	if err != nil || !strings.EqualFold(u.Scheme, "https") || u.Host == "" {
-		return fmt.Errorf("%w: connection endpoint must be an HTTPS URL", ErrInvalidSnapshot)
-	}
-	if _, err := ParseCredentialRef(cs.CredentialRef); err != nil {
-		return fmt.Errorf("%w: %v", ErrInvalidSnapshot, err)
+	if cs.Protocol == "http-json" && rev.CredentialVersion != 0 {
+		return fmt.Errorf("%w: HTTP cannot carry credential_version", ErrInvalidSnapshot)
 	}
 	return nil
 }

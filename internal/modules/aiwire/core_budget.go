@@ -68,19 +68,34 @@ func BindCoreBudget(ctx context.Context, b *ResolvedBinding, policy aiendpoint.D
 
 func validateCorePrice(b *ResolvedBinding, model map[string]any) error {
 	pricing, ok := model["pricing"].(map[string]any)
-	if !ok || b.Prices.Snapshot == "" || b.Prices.PromptPerM == "" {
-		return errors.New("aiwire: paid inference requires a reviewed input price and provenance")
+	if !ok || b.Prices.Snapshot == "" {
+		return errors.New("aiwire: paid inference requires a reviewed price snapshot and provenance")
 	}
 	if currency, exists := pricing["currency"]; exists && currency != "USD" {
 		return errors.New("aiwire: Core budget only accepts USD price snapshots")
 	}
 	switch b.Profile.Capability {
+	case jobs.CapabilityRerank:
+		if b.Prices.RequestUSD == "" && b.Prices.PromptPerM == "" {
+			return errors.New("aiwire: paid rerank requires a request_usd or input_per_1m_usd price")
+		}
 	case jobs.CapabilityVision, jobs.CapabilityDetection, jobs.CapabilityComparison:
-		if b.Prices.CompletionPerM == "" { return errors.New("aiwire: paid generation requires an output price") }
+		if b.Prices.PromptPerM == "" || b.Prices.CompletionPerM == "" {
+			return errors.New("aiwire: paid generation requires input and output prices")
+		}
 	case jobs.CapabilityEmbedding:
+		if b.Prices.PromptPerM == "" {
+			return errors.New("aiwire: paid embedding requires an input price")
+		}
 		switch b.Role {
 		case jobs.BindingEmbedding, jobs.BindingRegionEmbedding, jobs.BindingEnriched:
-			if b.Prices.ImagePerM == "" { return errors.New("aiwire: paid image embedding requires an image price") }
+			if b.Prices.ImagePerM == "" {
+				return errors.New("aiwire: paid image embedding requires an image price")
+			}
+		}
+	default:
+		if b.Prices.PromptPerM == "" {
+			return errors.New("aiwire: paid inference requires a reviewed input price and provenance")
 		}
 	}
 	return nil
@@ -117,8 +132,9 @@ func validateCoreBudgetPolicy(b *ResolvedBinding,policy aiendpoint.DynamicPolicy
 	if hasKey && !endpoint.TLS() {
 		return false, errors.New("aiwire: provider credential requires HTTPS")
 	}
-	free := budget.IsFree(b.ModelCode)
-	if free && (!endpoint.AllowsFreeBilling() || (b.Dialect == providers.DialectOpenRouter && !endpoint.AllowsUpstreams(b.Routing.Only))) {
+	localZeroCost := connection["protocol"] == "http-json" && !hasKey && endpoint.AllowsUnauthenticated()
+	free := localZeroCost || budget.IsFree(b.ModelCode)
+	if free && !localZeroCost && (!endpoint.AllowsFreeBilling() || (b.Dialect == providers.DialectOpenRouter && !endpoint.AllowsUpstreams(b.Routing.Only))) {
 		return false, errors.New("aiwire: free billing is not approved for this endpoint")
 	}
 	if !free {

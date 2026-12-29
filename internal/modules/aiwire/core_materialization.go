@@ -56,7 +56,7 @@ func materializeCoreProfile(rootResourceID,rootRevisionID int64, b *ResolvedBind
 		if err != nil { return err }
 		p.Capability, p.ContractVersion, params = jobs.CapabilityRerank, "rerank-text.v1", ad.Params()
 		p.PreprocessingFingerprint = "text-only"
-	case jobs.BindingEmbedding, jobs.BindingSemantic, jobs.BindingAffective, jobs.BindingSubject, jobs.BindingRegionEmbedding, jobs.BindingEnriched:
+	case jobs.BindingEmbedding, "query_embedding", jobs.BindingSemantic, jobs.BindingAffective, jobs.BindingSubject, jobs.BindingRegionEmbedding, jobs.BindingEnriched:
 		ad, _, err := BuildCoreEmbeddingAdapter(b, b.EmbeddingDimensions)
 		if err != nil { return err }
 		p.Capability, p.ContractVersion, params = jobs.CapabilityEmbedding, embeddingContract(b.Dialect), ad.Params()
@@ -75,6 +75,9 @@ func materializeCoreProfile(rootResourceID,rootRevisionID int64, b *ResolvedBind
 			} else {
 				params["modality"] = "image"
 			}
+		case "query_embedding":
+			p.PreprocessingFingerprint = "query-embedding.v1"
+			params["modality"] = "text"
 		default:
 			name := b.Role
 			if b.Role == jobs.BindingRegionEmbedding { name = "region" }

@@ -63,8 +63,21 @@ func(d *CoreDiagnostics)Check(ctx context.Context,owner string,resource,revision
 		if json.Unmarshal(r.Settings,&settings)!=nil{return federation.RuntimeStatus{},federation.ErrInvalidSnapshot}
 		connectionSettings=settings
 		_,dialectErr:=coreDialect(settings)
+		authOK := true
+		if a, exists := settings["auth"]; exists {
+			switch a {
+			case "bearer":
+			case "none":
+				authOK = settings["protocol"] == "http-json"
+			case "api_key_header":
+				hn, _ := settings["auth_header_name"].(string)
+				authOK = settings["protocol"] == "https-json" && settings["dialect"] != "ollama_native" && federation.ValidateAuthHeaderName(hn) == nil
+			default:
+				authOK = false
+			}
+		}
 		if federation.ValidateRegistryConnection(r)!=nil||settings["enabled"]==false||
-			dialectErr!=nil||(settings["auth"]!=nil&&settings["auth"]!="bearer"){
+			dialectErr!=nil||!authOK{
 			out.Adapter="unsupported"
 		}
 		endpoint,_:=settings["endpoint"].(string)

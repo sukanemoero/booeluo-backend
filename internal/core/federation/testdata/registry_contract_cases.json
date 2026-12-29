@@ -1,0 +1,481 @@
+{
+  "contract_version": 1,
+  "cases": [
+    {
+      "name": "conn_https_bearer_public",
+      "kind": "connection",
+      "valid": true,
+      "settings": {
+        "schema_version": 1,
+        "protocol": "https-json",
+        "endpoint": "https://api.example.invalid/v1",
+        "credential_ref": "security:conn_1_aaaaaaaaaaaaaaaaaaaaaaaa",
+        "credential_version": 2,
+        "provider": "openai_compatible",
+        "dialect": "openai_v1",
+        "auth": "bearer",
+        "endpoint_policy": "public",
+        "connect_timeout_seconds": 10,
+        "read_timeout_seconds": 60,
+        "max_request_bytes": 4194304,
+        "capabilities": ["chat", "vision", "embeddings"],
+        "enabled": true
+      }
+    },
+    {
+      "name": "conn_https_api_key_header_valid",
+      "kind": "connection",
+      "valid": true,
+      "settings": {
+        "schema_version": 1,
+        "protocol": "https-json",
+        "endpoint": "https://api.anthropic.invalid/v1",
+        "credential_ref": "security:conn_2_bbbbbbbbbbbbbbbbbbbbbbbb",
+        "credential_version": 1,
+        "provider": "custom",
+        "dialect": "openai_v1",
+        "auth": "api_key_header",
+        "auth_header_name": "x-api-key",
+        "endpoint_policy": "public"
+      }
+    },
+    {
+      "name": "conn_https_openrouter_routing_valid",
+      "kind": "connection",
+      "valid": true,
+      "settings": {
+        "schema_version": 1,
+        "protocol": "https-json",
+        "endpoint": "https://openrouter.invalid/api/v1",
+        "credential_ref": "security:conn_3_cccccccccccccccccccccccc",
+        "credential_version": 1,
+        "provider": "openrouter",
+        "dialect": "openai_v1",
+        "auth": "bearer",
+        "endpoint_policy": "public",
+        "zero_data_retention": true,
+        "routing": {
+          "only": ["venice/fp8", "google-ai-studio"],
+          "require_parameters": true,
+          "data_collection": "deny",
+          "zdr": true
+        },
+        "capabilities": ["vision", "embeddings", "content_rating", "regions", "rerank"]
+      }
+    },
+    {
+      "name": "conn_https_ollama_native_valid",
+      "kind": "connection",
+      "valid": true,
+      "settings": {
+        "schema_version": 1,
+        "protocol": "https-json",
+        "endpoint": "https://ollama.internal.invalid:11434",
+        "credential_ref": "security:conn_4_dddddddddddddddddddddddd",
+        "credential_version": 1,
+        "provider": "ollama",
+        "dialect": "ollama_native",
+        "auth": "bearer",
+        "endpoint_policy": "private_approved",
+        "capabilities": ["chat", "vision", "embeddings"]
+      }
+    },
+    {
+      "name": "conn_http_loopback_ollama_native_valid",
+      "kind": "connection",
+      "valid": true,
+      "allow_loopback_http": true,
+      "settings": {
+        "protocol": "http-json",
+        "endpoint": "http://127.0.0.1:11434",
+        "provider": "ollama",
+        "dialect": "ollama_native",
+        "auth": "none",
+        "endpoint_policy": "private_approved",
+        "capabilities": ["chat", "vision", "embeddings"]
+      }
+    },
+    {
+      "name": "conn_reject_custom_json_dialect",
+      "kind": "connection",
+      "valid": false,
+      "settings": {
+        "protocol": "https-json",
+        "endpoint": "https://api.example.invalid/v1",
+        "credential_ref": "security:conn_5_eeeeeeeeeeeeeeeeeeeeeeee",
+        "dialect": "custom_json"
+      }
+    },
+    {
+      "name": "conn_reject_api_key_header_missing_name",
+      "kind": "connection",
+      "valid": false,
+      "settings": {
+        "protocol": "https-json",
+        "endpoint": "https://api.example.invalid/v1",
+        "credential_ref": "security:conn_5_eeeeeeeeeeeeeeeeeeeeeeee",
+        "auth": "api_key_header"
+      }
+    },
+    {
+      "name": "conn_reject_bearer_with_auth_header_name",
+      "kind": "connection",
+      "valid": false,
+      "settings": {
+        "protocol": "https-json",
+        "endpoint": "https://api.example.invalid/v1",
+        "credential_ref": "security:conn_5_eeeeeeeeeeeeeeeeeeeeeeee",
+        "auth": "bearer",
+        "auth_header_name": "x-api-key"
+      }
+    },
+    {
+      "name": "conn_reject_forbidden_header_authorization",
+      "kind": "connection",
+      "valid": false,
+      "settings": {
+        "protocol": "https-json",
+        "endpoint": "https://api.example.invalid/v1",
+        "credential_ref": "security:conn_5_eeeeeeeeeeeeeeeeeeeeeeee",
+        "auth": "api_key_header",
+        "auth_header_name": "Authorization"
+      }
+    },
+    {
+      "name": "conn_reject_forbidden_header_host",
+      "kind": "connection",
+      "valid": false,
+      "settings": {
+        "protocol": "https-json",
+        "endpoint": "https://api.example.invalid/v1",
+        "credential_ref": "security:conn_5_eeeeeeeeeeeeeeeeeeeeeeee",
+        "auth": "api_key_header",
+        "auth_header_name": "Host"
+      }
+    },
+    {
+      "name": "conn_reject_forbidden_header_cookie",
+      "kind": "connection",
+      "valid": false,
+      "settings": {
+        "protocol": "https-json",
+        "endpoint": "https://api.example.invalid/v1",
+        "credential_ref": "security:conn_5_eeeeeeeeeeeeeeeeeeeeeeee",
+        "auth": "api_key_header",
+        "auth_header_name": "Cookie"
+      }
+    },
+    {
+      "name": "conn_reject_forbidden_header_forwarded",
+      "kind": "connection",
+      "valid": false,
+      "settings": {
+        "protocol": "https-json",
+        "endpoint": "https://api.example.invalid/v1",
+        "credential_ref": "security:conn_5_eeeeeeeeeeeeeeeeeeeeeeee",
+        "auth": "api_key_header",
+        "auth_header_name": "X-Forwarded-For"
+      }
+    },
+    {
+      "name": "conn_reject_forbidden_header_delegation",
+      "kind": "connection",
+      "valid": false,
+      "settings": {
+        "protocol": "https-json",
+        "endpoint": "https://api.example.invalid/v1",
+        "credential_ref": "security:conn_5_eeeeeeeeeeeeeeeeeeeeeeee",
+        "auth": "api_key_header",
+        "auth_header_name": "X-Core-Delegation-Token"
+      }
+    },
+    {
+      "name": "conn_reject_forbidden_header_sec_prefix",
+      "kind": "connection",
+      "valid": false,
+      "settings": {
+        "protocol": "https-json",
+        "endpoint": "https://api.example.invalid/v1",
+        "credential_ref": "security:conn_5_eeeeeeeeeeeeeeeeeeeeeeee",
+        "auth": "api_key_header",
+        "auth_header_name": "Sec-Fetch-Site"
+      }
+    },
+    {
+      "name": "conn_reject_header_crlf_injection",
+      "kind": "connection",
+      "valid": false,
+      "settings": {
+        "protocol": "https-json",
+        "endpoint": "https://api.example.invalid/v1",
+        "credential_ref": "security:conn_5_eeeeeeeeeeeeeeeeeeeeeeee",
+        "auth": "api_key_header",
+        "auth_header_name": "X-Key\r\nX-Injected"
+      }
+    },
+    {
+      "name": "conn_reject_http_with_public_policy",
+      "kind": "connection",
+      "valid": false,
+      "allow_loopback_http": true,
+      "settings": {
+        "protocol": "http-json",
+        "endpoint": "http://127.0.0.1:11434",
+        "endpoint_policy": "public"
+      }
+    },
+    {
+      "name": "conn_reject_http_with_api_key_header",
+      "kind": "connection",
+      "valid": false,
+      "allow_loopback_http": true,
+      "settings": {
+        "protocol": "http-json",
+        "endpoint": "http://127.0.0.1:11434",
+        "auth": "api_key_header",
+        "auth_header_name": "x-api-key"
+      }
+    },
+    {
+      "name": "conn_reject_http_with_bearer",
+      "kind": "connection",
+      "valid": false,
+      "allow_loopback_http": true,
+      "settings": {
+        "protocol": "http-json",
+        "endpoint": "http://127.0.0.1:11434",
+        "auth": "bearer"
+      }
+    },
+    {
+      "name": "conn_reject_http_non_loopback",
+      "kind": "connection",
+      "valid": false,
+      "allow_loopback_http": true,
+      "settings": {
+        "protocol": "http-json",
+        "endpoint": "http://192.0.2.10:11434"
+      }
+    },
+    {
+      "name": "conn_reject_ollama_api_chat_suffix",
+      "kind": "connection",
+      "valid": false,
+      "settings": {
+        "protocol": "https-json",
+        "endpoint": "https://ollama.internal.invalid/api/chat",
+        "credential_ref": "security:conn_6_ffffffffffffffffffffffff",
+        "provider": "ollama",
+        "dialect": "ollama_native"
+      }
+    },
+    {
+      "name": "conn_reject_ollama_rerank_capability",
+      "kind": "connection",
+      "valid": false,
+      "settings": {
+        "protocol": "https-json",
+        "endpoint": "https://ollama.internal.invalid",
+        "credential_ref": "security:conn_6_ffffffffffffffffffffffff",
+        "provider": "ollama",
+        "dialect": "ollama_native",
+        "capabilities": ["rerank"]
+      }
+    },
+    {
+      "name": "conn_reject_openrouter_zdr_contradiction",
+      "kind": "connection",
+      "valid": false,
+      "settings": {
+        "protocol": "https-json",
+        "endpoint": "https://openrouter.invalid/api/v1",
+        "credential_ref": "security:conn_6_ffffffffffffffffffffffff",
+        "provider": "openrouter",
+        "zero_data_retention": true,
+        "routing": {
+          "only": ["venice/fp8"],
+          "zdr": false
+        }
+      }
+    },
+    {
+      "name": "conn_reject_empty_routing_on_non_openrouter",
+      "kind": "connection",
+      "valid": false,
+      "settings": {
+        "protocol": "https-json",
+        "endpoint": "https://api.example.invalid/v1",
+        "credential_ref": "security:conn_6_ffffffffffffffffffffffff",
+        "provider": "openai_compatible",
+        "routing": {}
+      }
+    },
+    {
+      "name": "conn_reject_raw_secret_key",
+      "kind": "connection",
+      "valid": false,
+      "settings": {
+        "protocol": "https-json",
+        "endpoint": "https://api.example.invalid/v1",
+        "credential_ref": "security:conn_6_ffffffffffffffffffffffff",
+        "api_key": "sk-forbidden"
+      }
+    },
+    {
+      "name": "conn_reject_timeout_out_of_bounds",
+      "kind": "connection",
+      "valid": false,
+      "settings": {
+        "protocol": "https-json",
+        "endpoint": "https://api.example.invalid/v1",
+        "credential_ref": "security:conn_6_ffffffffffffffffffffffff",
+        "read_timeout_seconds": 121
+      }
+    },
+    {
+      "name": "model_openrouter_free_and_pricing_valid",
+      "kind": "model",
+      "valid": true,
+      "settings": {
+        "schema_version": 1,
+        "model_code": "nvidia/nemotron-3.5-rerank-8b:free",
+        "capabilities": ["rerank"],
+        "modalities": ["text"],
+        "context_window": 32768,
+        "max_output_tokens": 1024,
+        "default_params": {
+          "temperature": 0.2,
+          "top_p": 0.9,
+          "max_output_tokens": 512
+        },
+        "pricing": {
+          "input_per_1m_usd": 0,
+          "output_per_1m_usd": 0,
+          "request_usd": 0,
+          "currency": "USD",
+          "provenance": "operator-snapshot"
+        },
+        "routing": {
+          "only": ["venice/fp8"],
+          "data_collection": "deny"
+        }
+      }
+    },
+    {
+      "name": "model_embed_truncate_valid",
+      "kind": "model",
+      "valid": true,
+      "settings": {
+        "model_code": "nomic-embed-text:latest",
+        "capabilities": ["embeddings"],
+        "modalities": ["text"],
+        "embedding_dimensions": 768,
+        "truncate": false,
+        "vector_space_id": "nomic-text-768-v1",
+        "preprocessing_version": "v1"
+      }
+    },
+    {
+      "name": "model_reject_default_max_tokens_exceeds_ceiling",
+      "kind": "model",
+      "valid": false,
+      "settings": {
+        "model_code": "demo/model",
+        "context_window": 4096,
+        "max_output_tokens": 256,
+        "default_params": {
+          "max_output_tokens": 512
+        }
+      }
+    },
+    {
+      "name": "model_reject_empty_pricing",
+      "kind": "model",
+      "valid": false,
+      "settings": {
+        "model_code": "demo/model",
+        "pricing": {}
+      }
+    },
+    {
+      "name": "model_reject_whitespace_vector_space_id",
+      "kind": "model",
+      "valid": false,
+      "settings": {
+        "model_code": "demo/model",
+        "vector_space_id": "   "
+      }
+    },
+    {
+      "name": "profile_search_with_rerank_valid",
+      "kind": "profile",
+      "valid": true,
+      "settings": {
+        "schema_version": 1,
+        "workflow_contract": "search",
+        "workflow_version": 1,
+        "search_config": {
+          "target_representation": "embedding",
+          "query_modalities": ["text"],
+          "default_top_k": 20,
+          "rerank": {
+            "enabled": true,
+            "candidate_limit": 50,
+            "return_limit": 10,
+            "failure_policy": "required"
+          }
+        }
+      }
+    },
+    {
+      "name": "profile_reject_search_config_on_analysis",
+      "kind": "profile",
+      "valid": false,
+      "settings": {
+        "workflow_contract": "analysis",
+        "workflow_version": 1,
+        "search_config": {
+          "default_top_k": 10
+        }
+      }
+    },
+    {
+      "name": "profile_reject_rerank_return_exceeds_candidate",
+      "kind": "profile",
+      "valid": false,
+      "settings": {
+        "workflow_contract": "search",
+        "workflow_version": 1,
+        "search_config": {
+          "rerank": {
+            "enabled": true,
+            "candidate_limit": 10,
+            "return_limit": 20,
+            "failure_policy": "optional"
+          }
+        }
+      }
+    },
+    {
+      "name": "strategy_valid",
+      "kind": "strategy",
+      "valid": true,
+      "settings": {
+        "semantics_version": 1,
+        "timeout_seconds": 30,
+        "max_attempts": 3,
+        "selection": "ordered"
+      }
+    },
+    {
+      "name": "strategy_reject_secret_key",
+      "kind": "strategy",
+      "valid": false,
+      "settings": {
+        "semantics_version": 1,
+        "timeout_seconds": 30,
+        "token": "forbidden"
+      }
+    }
+  ]
+}

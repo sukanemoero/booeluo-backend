@@ -33,6 +33,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/sukanemoero/booeluo-backend/internal/core/federation"
 	"github.com/sukanemoero/booeluo-backend/internal/core/secrets"
 )
 
@@ -119,9 +120,15 @@ type Connection struct {
 	// or credentials).
 	BaseURL string `yaml:"base_url"`
 	Paths   Paths  `yaml:"paths"`
-	// APIKeyFile is the secret file holding the bearer key ("" for an
+	// APIKeyFile is the secret file holding the bearer/header key ("" for an
 	// unauthenticated local endpoint).
 	APIKeyFile string `yaml:"api_key_file"`
+	// AuthMode selects how the API key is transmitted ("bearer", "api_key_header",
+	// or "none"). Empty defaults to "bearer" when a key is present.
+	AuthMode string `yaml:"auth_mode,omitempty"`
+	// AuthHeaderName is the validated HTTP header name used when AuthMode is
+	// "api_key_header". Forbidden for all other auth modes.
+	AuthHeaderName string `yaml:"auth_header_name,omitempty"`
 	// Headers are extra static headers (e.g. HTTP-Referer, X-Title). They
 	// cannot override security-relevant headers.
 	Headers map[string]string `yaml:"headers"`
@@ -246,6 +253,30 @@ func (c Connection) problems(sending bool) []error {
 		if len(v) > 256 || strings.ContainsAny(v, "\r\n\x00") {
 			bad("header %q value is invalid", k)
 		}
+	}
+	switch c.AuthMode {
+	case "", "bearer":
+		if c.AuthHeaderName != "" {
+			bad("auth_header_name is only allowed when auth_mode is api_key_header")
+		}
+	case "none":
+		if c.AuthHeaderName != "" {
+			bad("auth_header_name is not allowed when auth_mode is none")
+		}
+	case "api_key_header":
+		if err := federation.ValidateAuthHeaderName(c.AuthHeaderName); err != nil {
+			bad("%v", err)
+		}
+		if u, err := c.baseURL(); err == nil && !strings.EqualFold(u.Scheme, "https") {
+			bad("api_key_header requires an https base_url")
+		}
+		for k := range c.Headers {
+			if strings.EqualFold(k, c.AuthHeaderName) {
+				bad("auth_header_name %q collides with static header %q", c.AuthHeaderName, k)
+			}
+		}
+	default:
+		bad("unsupported auth_mode %q", c.AuthMode)
 	}
 	if c.ProxyURL != "" {
 		u, err := url.Parse(c.ProxyURL)

@@ -97,15 +97,22 @@ func (l *BudgetLedger) Reserve(ctx context.Context, r budget.ReserveRequest) (bu
 	}
 	var out budget.Reservation
 	err = l.tx(ctx, func(tx pgx.Tx) error {
-		var attemptsLeft, overCap, overSmoke bool
+		var attemptsLeft, overCap, overSmoke, overDaily bool
 		var maxLogical, maxPaid int
 		err := tx.QueryRow(ctx, `
 			SELECT attempts < max_attempts,
 			       NOT $3::boolean AND settled_usd + reserved_open_usd + unresolved_usd + $2::numeric > cap_usd,
 			       NOT $3::boolean AND $4 = 'smoke' AND smoke_committed_usd + $2::numeric > smoke_cap_usd,
+			       NOT $3::boolean AND daily_cap_usd IS NOT NULL AND (
+			           COALESCE((SELECT SUM(CASE WHEN r.status = 'settled' THEN COALESCE(r.actual_usd, r.reserved_usd) ELSE r.reserved_usd END)
+			                     FROM budget_reservations r
+			                     WHERE r.account_id = budget_accounts.id AND NOT r.free AND r.status IN ('open', 'settled', 'unknown')
+			                       AND r.created_at >= (date_trunc('day', now() AT TIME ZONE 'UTC') AT TIME ZONE 'UTC')), 0)
+			           + $2::numeric > daily_cap_usd
+			       ),
 			       max_logical_attempts, max_concurrent_paid
 			FROM budget_accounts WHERE id = $1 FOR UPDATE`, l.account, r.EstUSD, r.Free, string(phase)).
-			Scan(&attemptsLeft, &overCap, &overSmoke, &maxLogical, &maxPaid)
+			Scan(&attemptsLeft, &overCap, &overSmoke, &overDaily, &maxLogical, &maxPaid)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return ledgerErr("budget account %q does not exist (run migrate to provision it)", l.account)
 		}
@@ -126,6 +133,8 @@ func (l *BudgetLedger) Reserve(ctx context.Context, r budget.ReserveRequest) (bu
 			return &budget.RefusedError{Reason: "attempt limit of this logical request is reached"}
 		case overCap:
 			return &budget.RefusedError{Reason: "spending cap of the budget account would be exceeded"}
+		case overDaily:
+			return &budget.RefusedError{Reason: "daily spending cap of the budget account would be exceeded"}
 		case overSmoke:
 			return &budget.RefusedError{Reason: "smoke phase cap of the budget account would be exceeded"}
 		case !r.Free && openPaid >= maxPaid:

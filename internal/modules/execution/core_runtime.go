@@ -68,7 +68,7 @@ func (p *CoreClientPool) ClientForJob(ctx context.Context, jobID string, key Cli
 	if _, err := p.Gate.AuthorizeJobDispatch(ctx, jobID); err != nil {
 		return nil, "", err
 	}
-	ep, err := p.Policy.Approve(key.Endpoint)
+	ep, err := p.Policy.ApproveScoped(key.Endpoint, key.EndpointPolicy)
 	if err != nil {
 		return nil, "", fmt.Errorf("coreclientpool: endpoint denied: %w", err)
 	}
@@ -77,7 +77,14 @@ func (p *CoreClientPool) ClientForJob(ctx context.Context, jobID string, key Cli
 		return nil, "", err
 	}
 	if timeout <= 0 {
+		timeout = key.ReadTimeout
+	}
+	if timeout <= 0 {
 		timeout = 30 * time.Second
+	}
+	connectTimeout := key.ConnectTimeout
+	if connectTimeout <= 0 {
+		connectTimeout = 10 * time.Second
 	}
 
 	p.mu.Lock()
@@ -89,7 +96,7 @@ func (p *CoreClientPool) ClientForJob(ctx context.Context, jobID string, key Cli
 		}
 		tr = &http.Transport{
 			Proxy:               nil,
-			DialContext:         ep.DialContext(timeout),
+			DialContext:         ep.DialContext(connectTimeout),
 			TLSClientConfig:     clonedTLS,
 			ForceAttemptHTTP2:   true,
 			MaxIdleConnsPerHost: 4,

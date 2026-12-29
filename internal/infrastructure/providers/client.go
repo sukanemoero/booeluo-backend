@@ -100,6 +100,9 @@ func NewGatedCoreClient(conn Connection, key secrets.Secret, httpClient *http.Cl
 		return nil, errors.New("providers: gated core http client is required")
 	}
 	conn = conn.withDefaults()
+	if err := conn.validate(false); err != nil {
+		return nil, err
+	}
 	return &Client{conn: conn, http: httpClient, key: key, now: time.Now, managed: true}, nil
 }
 
@@ -199,7 +202,17 @@ func (c *Client) postJSON(ctx context.Context, rel string, body any) (response, 
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Accept", "application/json")
 	if !c.key.Empty() {
-		req.Header.Set("Authorization", "Bearer "+c.key.Reveal())
+		if c.conn.AuthMode == "api_key_header" {
+			if !strings.EqualFold(req.URL.Scheme, "https") {
+				return response{}, provider.NewError(jobs.ClassBlockedAuthPaymentConfig, "insecure_credential_transport", "api_key_header credentials require HTTPS transport", provider.OutcomeNotSent, nil)
+			}
+			req.Header.Set(c.conn.AuthHeaderName, c.key.Reveal())
+		} else {
+			if !strings.EqualFold(req.URL.Scheme, "https") && !c.conn.AllowLoopbackHTTP {
+				return response{}, provider.NewError(jobs.ClassBlockedAuthPaymentConfig, "insecure_credential_transport", "credentials require HTTPS transport", provider.OutcomeNotSent, nil)
+			}
+			req.Header.Set("Authorization", "Bearer "+c.key.Reveal())
+		}
 	}
 	jobs.ReportPhase(ctx, jobs.PhaseProviderHTTP)
 	resp, err := c.http.Do(req)

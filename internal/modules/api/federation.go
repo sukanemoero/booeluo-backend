@@ -34,6 +34,8 @@ var federationRouteTable = []routeSpec{
 	{http.MethodGet, "/v1/core/resources/{resource_id}/revisions/{revision_id}/runtime-status", authClient, false, (*Server).coreRuntimeStatus},
 	{http.MethodPost, "/v1/core/resources/{resource_id}/revisions/{revision_id}/runtime-probe", authClient, false, (*Server).coreRuntimeStatus},
 	{http.MethodPost, "/v1/core/posts/{post_id}/similar", authClient, false, (*Server).nativeSimilar},
+	{http.MethodPost, "/v1/core/search", authClient, false, (*Server).coreSearch},
+	{http.MethodPost, "/v1/core/graph", authClient, false, (*Server).nativeGraph},
 	{http.MethodGet, "/v1/core/posts/{post_id}/asset-link", authClient, false, (*Server).nativeMediaLink},
 	{http.MethodPost, "/v1/core/posts/{post_id}/asset-link", authClient, false, (*Server).nativeMediaLink},
 	{http.MethodPost, "/v1/credentials/{name}", authClient, false, (*Server).uploadCredential},
@@ -86,8 +88,11 @@ func (s *Server) capabilities(w http.ResponseWriter, r *http.Request, _ *princip
 			"jobs":                      true,
 			"uploads":                   s.opts.Uploads.Enabled,
 			"ai_runtime":                s.opts.ProvidersEnabled,
-			"vector_search":             s.st.Knowledge != nil,
-			"knowledge_graph":           s.st.Knowledge != nil,
+			"vector_search":             s.st.Knowledge != nil && s.st.Booru != nil,
+			"knowledge_graph":           s.st.Knowledge != nil && s.st.Booru != nil,
+			"native_search":             s.st.CoreSearch != nil || s.st.NativeSimilarity != nil,
+			"native_graph":              s.st.NativeGraph != nil || s.st.NativeSimilarity != nil,
+			"operator_budgets":          s.st.BudgetAdmin != nil,
 			"core_execution_snapshots":   s.st.CoreSnapshots != nil,
 			"core_execution_coordinator": s.st.ExecutionCoordinator != nil,
 			"security_oidc":              s.opts.TokenVerifier != nil,
@@ -103,14 +108,7 @@ func (s *Server) capabilities(w http.ResponseWriter, r *http.Request, _ *princip
 			"security_openbao": probeStatus(r.Context(), s.opts.PeerReadiness.SecurityOpenBao),
 			"core":             probeStatus(r.Context(), s.opts.PeerReadiness.Core),
 		},
-		PendingContracts: []string{
-			"backend_api_audience_scopes",
-			"bff_to_backend_token_acquisition",
-			"async_authorization_revocation_policy",
-			"credential_ref_version_mapping",
-			"separated_media_ingestion_and_tag_writeback",
-			"platform_mesh_topology",
-		},
+		PendingContracts: []string{},
 	}
 	w.Header().Set("Cache-Control", "no-store")
 	s.writeJSON(w, r, http.StatusOK, resp)

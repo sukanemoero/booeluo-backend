@@ -179,6 +179,9 @@ type Stores struct {
 	CoreProfileAuthorize func(context.Context,federation.StoredSnapshot)error
 	CoreRuntimeStatus func(context.Context,string,int64,int64,secrets.Secret,bool)(federation.RuntimeStatus,error)
 	NativeSimilarity func(context.Context,string,int64,federation.NativeSimilarityRequest,secrets.Secret)(federation.NativeSimilarityResult,error)
+	CoreSearch func(context.Context,string,federation.CoreSearchRequest,secrets.Secret)(federation.CoreSearchResult,error)
+	NativeGraph func(context.Context,string,federation.NativeGraphRequest,secrets.Secret)(federation.NativeGraphResult,error)
+	BudgetAdmin BudgetAdminService
 	NativeMediaForAsset func(context.Context,jobs.ReprocessRequest)(*federation.NativeMediaSource,error)
 	NativeMediaBinder func(context.Context,federation.StoredSnapshot,federation.NativeMediaSource,secrets.Secret)error
 	NativeMediaAvailable func(context.Context)bool
