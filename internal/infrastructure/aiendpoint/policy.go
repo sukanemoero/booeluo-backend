@@ -264,6 +264,29 @@ func (d DynamicPolicy) Approve(raw string) (Endpoint, error) {
 	return e, nil
 }
 
+// ApproveScoped intersects a revision restriction with the deployment policy.
+// A missing restriction preserves the historical deployment-only policy.
+// A private_approved restriction requires an explicit operator-pinned rule.
+func (d DynamicPolicy) ApproveScoped(raw, scope string) (Endpoint, error) {
+	e, err := d.Approve(raw)
+	if err != nil {
+		return Endpoint{}, err
+	}
+	switch scope {
+	case "":
+		return e, nil
+	case "public":
+		if e.public && e.TLS() {
+			return e, nil
+		}
+	case "private_approved":
+		if pinned, err := d.private.Approve(raw); err == nil && !pinned.public {
+			return pinned, nil
+		}
+	}
+	return Endpoint{}, ErrNotAllowed
+}
+
 func (e Endpoint) BaseURL() string             { return e.base }
 func (e Endpoint) AllowsUnauthenticated() bool { return e.unauthenticated }
 func (e Endpoint) TLS() bool                   { return e.scheme == "https" }

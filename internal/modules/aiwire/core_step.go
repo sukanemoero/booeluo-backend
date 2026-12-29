@@ -130,6 +130,10 @@ func (s *CoreStep) Handle(ctx context.Context, t worker.Task) (worker.Commit, er
 				return nil, providerstep.Classified(jobs.ClassBlockedAuthPaymentConfig, "connection_invalid", "invalid connection settings JSON", nil)
 			}
 			endpoint, _ := settings["endpoint"].(string)
+			scope, _ := settings["endpoint_policy"].(string)
+			if _, err := s.Pool.Policy.ApproveScoped(endpoint, scope); err != nil {
+				return nil, providerstep.Classified(jobs.ClassBlockedAuthPaymentConfig, "endpoint_policy_denied", "Core endpoint does not match deployment policy", nil)
+			}
 			credRef, _ := settings["credential_ref"].(string)
 			tlsPolicyRef, _ := settings["tls_policy_ref"].(string)
 			credVer := 0

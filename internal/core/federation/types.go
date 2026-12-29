@@ -623,7 +623,7 @@ func ValidateRegistryConnection(rev RegistryRevision) error {
 	for k := range raw {
 		switch k {
 		case "protocol", "endpoint", "credential_ref", "credential_version",
-			"provider", "dialect", "auth", "tls_policy_ref",
+			"provider", "dialect", "auth", "tls_policy_ref", "endpoint_policy",
 			"connect_timeout_seconds", "read_timeout_seconds", "max_request_bytes",
 			"capabilities", "enabled", "schema_version", "routing", "zero_data_retention":
 		default:
@@ -639,6 +639,9 @@ func ValidateRegistryConnection(rev RegistryRevision) error {
 			return fmt.Errorf("%w: zero_data_retention must be boolean", ErrInvalidSnapshot)
 		}
 	}
+	if policy, exists := raw["endpoint_policy"]; exists && policy != "public" && policy != "private_approved" {
+		return fmt.Errorf("%w: invalid endpoint_policy", ErrInvalidSnapshot)
+	}
 	if routing, exists := raw["routing"]; exists && !validSnapshotRouting(routing) {
 		return fmt.Errorf("%w: invalid connection routing policy", ErrInvalidSnapshot)
 	}
@@ -650,6 +653,7 @@ func ValidateRegistryConnection(rev RegistryRevision) error {
 		return fmt.Errorf("%w: credential_version must be >= 1 when present", ErrInvalidSnapshot)
 	}
 	if cs.Protocol=="http-json" {
+		if raw["endpoint_policy"] == "public" { return fmt.Errorf("%w: loopback HTTP cannot have public endpoint_policy", ErrInvalidSnapshot) }
 		u,err:=url.Parse(cs.Endpoint)
 		if err!=nil||u.Scheme!="http"||u.Host==""||u.User!=nil||u.RawQuery!=""||u.Fragment!=""||u.ForceQuery||
 			(u.Hostname()!="localhost"&&u.Hostname()!="127.0.0.1"&&u.Hostname()!="::1")||cs.CredentialRef!=""||cs.CredentialVersion!=0||rev.CredentialVersion!=0 {

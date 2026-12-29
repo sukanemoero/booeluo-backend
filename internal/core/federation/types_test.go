@@ -166,3 +166,17 @@ func TestDirectProfileSnapshotRootAndPins(t *testing.T) {
 		}
 	}
 }
+
+func TestConnectionEndpointPolicyValidation(t *testing.T) {
+	for _, tc := range []struct {
+		value string
+		valid bool
+	}{
+		{`"public"`, true}, {`"private_approved"`, true}, {`"anything"`, false}, {`null`, false}, {`{}`, false},
+	} {
+		rev := RegistryRevision{Settings: json.RawMessage(`{"protocol":"https-json","endpoint":"https://api.example.invalid/v1","credential_ref":"security:demo","endpoint_policy":` + tc.value + `}`)}
+		if err := ValidateRegistryConnection(rev); (err == nil) != tc.valid {
+			t.Fatalf("policy %s: %v", tc.value, err)
+		}
+	}
+}

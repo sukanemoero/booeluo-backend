@@ -115,3 +115,27 @@ func TestPrivateDialDoesNotTrustUnlistedIP(t *testing.T) {
 		t.Fatal("private endpoint policy widened")
 	}
 }
+
+func TestDynamicApprovalIntersectsRegistryScope(t *testing.T) {
+	d, err := NewDynamic(DynamicOptions{AllowPublicHTTPS: true, AllowLoopbackHTTP: true,
+		ApprovedPrivate: []Rule{{BaseURL: "https://local.example.invalid/v1", PrivateIPs: []netip.Addr{netip.MustParseAddr("10.0.0.10")}}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		endpoint, scope string
+		valid bool
+	}{
+		{"https://api.example.invalid/v1", "public", true},
+		{"https://api.example.invalid/v1", "private_approved", false},
+		{"https://local.example.invalid/v1", "private_approved", true},
+		{"https://local.example.invalid/v1", "public", false},
+		{"http://127.0.0.1:11434", "private_approved", false},
+		{"https://api.example.invalid/v1", "", true},
+		{"https://api.example.invalid/v1", "unknown", false},
+	} {
+		if _, err := d.ApproveScoped(tc.endpoint, tc.scope); (err == nil) != tc.valid {
+			t.Fatalf("%+v: %v", tc, err)
+		}
+	}
+}

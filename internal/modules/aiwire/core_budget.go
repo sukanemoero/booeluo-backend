@@ -52,7 +52,7 @@ func BindCoreBudget(ctx context.Context, b *ResolvedBinding, policy aiendpoint.D
 	if b.Dialect == providers.DialectOpenRouter { billing = budget.BillingReported }
 	if free { billing = budget.BillingFree }
 	check := func(ctx context.Context) error {
-		if _, err := policy.Approve(b.Endpoint); err != nil { return err }
+		if _, err := approveCoreBindingEndpoint(b, policy); err != nil { return err }
 		if err := providerstep.CheckTransferAuthorization(ctx); err != nil { return err }
 		if !budget.ConsumeDispatchPermit(ctx, account, b.Profile.Connection, b.Profile.ID, b.ModelCode, free) {
 			return providers.ErrManagedDispatch
@@ -109,7 +109,7 @@ func validateCoreBudgetPolicy(b *ResolvedBinding,policy aiendpoint.DynamicPolicy
 	if _, exists := connection["budget_usd_daily"]; exists {
 		return false, errors.New("aiwire: daily Core budget policy is not implemented; configure an operator-owned cumulative account")
 	}
-	endpoint, err := policy.Approve(b.Endpoint)
+	endpoint, err := approveCoreBindingEndpoint(b, policy)
 	if err != nil { return false, err }
 	if !hasKey && !endpoint.AllowsUnauthenticated() {
 		return false, errors.New("aiwire: provider endpoint requires an approved credential")
@@ -125,4 +125,13 @@ func validateCoreBudgetPolicy(b *ResolvedBinding,policy aiendpoint.DynamicPolicy
 		if err := validateCorePrice(b, model); err != nil { return false, err }
 	}
 	return free,nil
+}
+
+func approveCoreBindingEndpoint(b *ResolvedBinding, policy aiendpoint.DynamicPolicy) (aiendpoint.Endpoint, error) {
+	var settings map[string]any
+	if err := json.Unmarshal(b.ConnectionRevision.Settings, &settings); err != nil {
+		return aiendpoint.Endpoint{}, err
+	}
+	scope, _ := settings["endpoint_policy"].(string)
+	return policy.ApproveScoped(b.Endpoint, scope)
 }

@@ -68,7 +68,8 @@ func(d *CoreDiagnostics)Check(ctx context.Context,owner string,resource,revision
 			out.Adapter="unsupported"
 		}
 		endpoint,_:=settings["endpoint"].(string)
-		approved,policyErr:=d.policy.Approve(endpoint)
+		scope,_:=settings["endpoint_policy"].(string)
+		approved,policyErr:=d.policy.ApproveScoped(endpoint,scope)
 		ref,_:=settings["credential_ref"].(string)
 		if policyErr!=nil||ref!=""&&!approved.TLS()||ref==""&&!approved.AllowsUnauthenticated(){out.Destination="blocked"}
 		credential:="not_required"
@@ -118,6 +119,8 @@ func(d *CoreDiagnostics)Check(ctx context.Context,owner string,resource,revision
 func(d *CoreDiagnostics)probe(ctx context.Context,settings map[string]any)string{
 	if settings["enabled"]==false{return "blocked"}
 	raw,_:=settings["endpoint"].(string)
+	scope,_:=settings["endpoint_policy"].(string)
+	if _,err:=d.policy.ApproveScoped(raw,scope);err!=nil{return "blocked"}
 	endpoint,err:=d.policy.ApproveProbe(raw)
 	if err!=nil{return "not_operator_approved"}
 	// Explicitly no credential or mTLS/CA bytes; this is a system trust
