@@ -376,6 +376,7 @@ func (s *CoreSearch) Search(ctx context.Context, owner string, req federation.Co
 		if qsrc.PostID != req.QueryPostID || qsrc.Validate() != nil {
 			return empty, federation.ErrInvalidSnapshot
 		}
+		originSource = &qsrc
 		vec, err := s.executor.EmbedImageQuery(ctx, owner, graph, embedRole, qsrc, token)
 		if err != nil {
 			out.Stages.QueryEmbeddingStatus = "failed"

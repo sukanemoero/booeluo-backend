@@ -156,6 +156,14 @@ func TestHandoffCoreSearchAndGraphHTTPContracts(t *testing.T) {
 	req.Header.Set("X-Core-Delegation-Token", "core-token")
 	rec = httptest.NewRecorder()
 	srv.coreSearch(rec, req, reader)
+	if rec.Code != http.StatusForbidden {
+		t.Fatalf("read-only principal could submit image query: %d", rec.Code)
+	}
+	req = httptest.NewRequest(http.MethodPost, "/v1/core/search", bytes.NewReader(apiHandoffFixture(t, "search-image.request.json")))
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("X-Core-Delegation-Token", "core-token")
+	rec = httptest.NewRecorder()
+	srv.coreSearch(rec, req, &principal{name: owner, scopes: []string{"backend.jobs.write"}})
 	if rec.Code != http.StatusOK {
 		t.Fatalf("POST /v1/core/search image_query: got %d (%s)", rec.Code, rec.Body.String())
 	}

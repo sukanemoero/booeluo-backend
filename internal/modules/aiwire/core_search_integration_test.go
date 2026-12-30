@@ -1,11 +1,18 @@
 package aiwire
 
 import (
+	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"image"
+	"image/png"
+	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -18,6 +25,7 @@ import (
 	"github.com/sukanemoero/booeluo-backend/internal/infrastructure/aiendpoint"
 	"github.com/sukanemoero/booeluo-backend/internal/infrastructure/budget"
 	"github.com/sukanemoero/booeluo-backend/internal/infrastructure/coreclient"
+	"github.com/sukanemoero/booeluo-backend/internal/infrastructure/imagebox"
 	"github.com/sukanemoero/booeluo-backend/internal/infrastructure/postgres"
 	"github.com/sukanemoero/booeluo-backend/internal/infrastructure/providers"
 	"github.com/sukanemoero/booeluo-backend/internal/modules/execution"
@@ -141,15 +149,34 @@ func (a *stubSearchAcquirer) AcquireSnapshot(_ context.Context, req execution.Ac
 	return snap, nil
 }
 
+func TestMain(m *testing.M) {
+	imagebox.MaybeRunChild()
+	os.Exit(m.Run())
+}
+
+type syntheticOriginal []byte
+
+func (data syntheticOriginal) OpenNativeJobOriginal(_ context.Context, job string, src federation.NativeMediaSource, maxBytes int64) ([]byte, error) {
+	sum := sha256.Sum256(data)
+	if !jobs.ValidTraceID(job) || src.SHA256 != hex.EncodeToString(sum[:]) || int64(len(data)) != src.FileSize || src.FileSize > maxBytes {
+		return nil, jobs.ErrInputMismatch
+	}
+	return data, nil
+}
+
 func TestCoreSearchSyntheticUpstreamEndToEndAndPolicyFences(t *testing.T) {
 	var embedCalls, rerankCalls atomic.Int32
-	var badRerank atomic.Bool
+	var badRerank, receivedDerivative atomic.Bool
 
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		switch {
 		case strings.HasSuffix(r.URL.Path, "/embeddings"):
 			embedCalls.Add(1)
+			body, _ := io.ReadAll(r.Body)
+			if bytes.Contains(body, []byte("data:image/jpeg;base64,")) && !bytes.Contains(body, []byte("core-live-tok")) {
+				receivedDerivative.Store(true)
+			}
 			_ = json.NewEncoder(w).Encode(map[string]any{
 				"id": "emb-1", "model": "text-embed-v1",
 				"data": []map[string]any{{"index": 0, "embedding": []float32{0.5, 0.5, 0.5, 0.5}}},
@@ -190,7 +217,7 @@ func TestCoreSearchSyntheticUpstreamEndToEndAndPolicyFences(t *testing.T) {
 	embedModelSettings, _ := json.Marshal(map[string]any{
 		"model_code":           "text-embed-v1",
 		"capabilities":         []string{"embeddings"},
-		"modalities":           []string{"text"},
+		"modalities":           []string{"text", "image"},
 		"embedding_dimensions": 4,
 	})
 	rerankModelSettings, _ := json.Marshal(map[string]any{
@@ -241,6 +268,12 @@ func TestCoreSearchSyntheticUpstreamEndToEndAndPolicyFences(t *testing.T) {
 	src101 := federation.NativeMediaSource{SchemaVersion: 1, PostID: 101, IngestionID: "11111111-1111-4111-8111-111111111101", MediaRevision: 1, SHA256: strings.Repeat("b", 64), MD5: strings.Repeat("b", 32), FileSize: 100, ContentType: "image/png", VerifiedAt: time.Now().UTC()}
 	src102 := federation.NativeMediaSource{SchemaVersion: 1, PostID: 102, IngestionID: "11111111-1111-4111-8111-111111111102", MediaRevision: 1, SHA256: strings.Repeat("c", 64), MD5: strings.Repeat("c", 32), FileSize: 100, ContentType: "image/png", VerifiedAt: time.Now().UTC()}
 
+	var original bytes.Buffer
+	if err := png.Encode(&original, image.NewRGBA(image.Rect(0, 0, 96, 96))); err != nil {
+		t.Fatal(err)
+	}
+	sum := sha256.Sum256(original.Bytes())
+	src100.SHA256, src100.FileSize = hex.EncodeToString(sum[:]), int64(original.Len())
 	activeGraph := makeGraph(true, "required")
 	coreStub := &stubSearchCore{
 		graph: activeGraph,
@@ -278,7 +311,14 @@ func TestCoreSearchSyntheticUpstreamEndToEndAndPolicyFences(t *testing.T) {
 	queue := newMemSearchTaskQueue()
 	acquirer := &stubSearchAcquirer{store: snapStore, graph: activeGraph}
 	exec := NewCoreSearchTaskExecutor(acquirer, queue, "")
+	exec.EnableImageQueries(queryPinStub{true}, func(_ context.Context, snap federation.StoredSnapshot, src federation.NativeMediaSource, token secrets.Secret) error {
+		if !jobs.ValidTraceID(snap.JobID) || !src.Same(src100) || token.Empty() {
+			return jobs.ErrInputMismatch
+		}
+		return nil
+	})
 	workerObj := &CoreSearchWorker{
+		PrepareImage: NewImageQueryPreparer(syntheticOriginal(original.Bytes()), imagebox.DefaultOptions(), federation.MaxNativeMediaBytes),
 		Queue:  queue,
 		Gate:   gate,
 		Pool:   pool,
@@ -356,6 +396,20 @@ func TestCoreSearchSyntheticUpstreamEndToEndAndPolicyFences(t *testing.T) {
 	}
 	if embedCalls.Load() != 1 || rerankCalls.Load() != 1 {
 		t.Fatalf("stored_vector without rerank must make 0 upstream calls")
+	}
+
+	// The worker must submit only the isolated derivative, not the original PNG.
+	subject, err := federation.SubjectKey("https://sec.example", "alice")
+	if err != nil {
+		t.Fatal(err)
+	}
+	byImage, err := svc.Search(ctx, subject, federation.CoreSearchRequest{
+		ProfileResourceID: 21, ProfileRevisionID: 42, Mode: "image_query", Representation: "embedding",
+		QueryPostID: 100, TopK: 2,
+	}, tok)
+	if err != nil || byImage.Stages.QueryEmbeddingStatus != "succeeded" || len(byImage.Hits) != 2 ||
+		embedCalls.Load() != 2 || !receivedDerivative.Load() || rerankCalls.Load() != 1 {
+		t.Fatalf("isolated image query did not complete: %v, %+v", err, byImage.Stages)
 	}
 
 	// 4. Malicious duplicate-index rerank response under optional policy falls back to baseline order.
