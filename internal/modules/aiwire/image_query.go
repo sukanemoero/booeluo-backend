@@ -17,6 +17,7 @@ import (
 	"github.com/sukanemoero/booeluo-backend/internal/infrastructure/imagebox"
 	"github.com/sukanemoero/booeluo-backend/internal/infrastructure/imaging"
 	"github.com/sukanemoero/booeluo-backend/internal/infrastructure/postgres"
+	"github.com/sukanemoero/booeluo-backend/internal/infrastructure/providers"
 	"github.com/sukanemoero/booeluo-backend/internal/modules/execution"
 )
 
@@ -65,7 +66,7 @@ func (e *CoreSearchTaskExecutor) EmbedImageQuery(ctx context.Context, owner stri
 		return nil, jobs.ErrInvalidArgument
 	}
 	binding, err := resolveRegistryBinding(graph, role, nil, nil, nil, true)
-	if err != nil || !imageQueryAllowed(graph.Revisions, graph.RevisionID, binding.ModelRevision.ID) {
+	if err != nil || !binding.Client.Connection().Supports(providers.CapEmbeddingImage) || !imageQueryAllowed(graph.Revisions, graph.RevisionID, binding.ModelRevision.ID) {
 		return nil, fmt.Errorf("%w: image input requires an image-capable Search Profile", jobs.ErrInvalidArgument)
 	}
 	pin, err := e.images.PinImageQuery(ctx, owner, source)

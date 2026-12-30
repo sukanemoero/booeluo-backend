@@ -62,7 +62,7 @@ func materializeCoreProfile(rootResourceID,rootRevisionID int64, b *ResolvedBind
 		p.Capability, p.ContractVersion, params = jobs.CapabilityEmbedding, embeddingContract(b.Dialect), ad.Params()
 		p.Dimension = b.EmbeddingDimensions
 		conn := b.Client.Connection()
-		if !conn.Supports(providers.CapEmbeddingText) {
+		if !conn.Supports(providers.CapEmbeddingText) && !(b.Role == "query_embedding" && conn.Supports(providers.CapEmbeddingImage)) {
 			return errors.New("aiwire: embedding role requires text query capability")
 		}
 		switch b.Role {
@@ -78,6 +78,13 @@ func materializeCoreProfile(rootResourceID,rootRevisionID int64, b *ResolvedBind
 		case "query_embedding":
 			p.PreprocessingFingerprint = "query-embedding.v1"
 			params["modality"] = "text"
+			if conn.Supports(providers.CapEmbeddingImage) {
+				if conn.Supports(providers.CapEmbeddingText) {
+					params["modality"] = "text-or-image"
+				} else {
+					params["modality"] = "image"
+				}
+			}
 		default:
 			name := b.Role
 			if b.Role == jobs.BindingRegionEmbedding { name = "region" }
