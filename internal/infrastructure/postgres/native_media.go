@@ -130,7 +130,7 @@ func(s *CoreSnapshotStore)NativeMediaForJob(ctx context.Context,jobID string)(*f
     var gen int64
     err:=s.pool.QueryRow(ctx,`SELECT j.asset_id::text,j.asset_revision,j.asset_generation,j.principal,coalesce(a.owner_principal,'')
         FROM jobs j JOIN assets a ON a.id=j.asset_id WHERE j.id=$1`,jobID).Scan(&id,&revision,&gen,&principal,&owner)
-    if errors.Is(err,pgx.ErrNoRows){return nil,nil}
+    if errors.Is(err,pgx.ErrNoRows){return s.imageQuerySource(ctx,jobID)}
     if err!=nil{return nil,err}
     src,current,err:=nativeSourceForAsset(ctx,s.pool,id,revision)
     if err!=nil{return nil,err}

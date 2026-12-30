@@ -169,6 +169,8 @@ type searchRerankResultPayload struct {
 // waits boundedly for worker-embedding to execute it under reader-only secrets,
 // DispatchGate, and BindCoreBudget.
 type CoreSearchTaskExecutor struct {
+	images      ImageQueryPinner
+	bindImage   ImageQueryBinder
 	coord       SearchSnapshotAcquirer
 	queue       SearchTaskQueue
 	requiredACR string
@@ -237,13 +239,6 @@ func (e *CoreSearchTaskExecutor) EmbedTextQuery(ctx context.Context, owner strin
 	return out.Vector, nil
 }
 
-func (e *CoreSearchTaskExecutor) EmbedImageQuery(_ context.Context, _ string, _ federation.RuntimeContext, _ string, _ federation.NativeMediaSource, _ secrets.Secret) ([]float32, error) {
-	// Direct synchronous image-query inference requires verified binary media
-	// transfer approval and derivative preparation in the worker; expose an
-	// explicit unsupported error until wired rather than fabricating success.
-	return nil, fmt.Errorf("%w: image_query inference requires explicit native media transfer workflow", jobs.ErrInvalidArgument)
-}
-
 func (e *CoreSearchTaskExecutor) RerankDocuments(ctx context.Context, owner string, graph federation.RuntimeContext, queryText string, documents []string, topN int, token secrets.Secret) ([]CoreRerankResult, error) {
 	jobID, err := e.acquire(ctx, owner, graph, token)
 	if err != nil {
@@ -280,6 +275,7 @@ func (e *CoreSearchTaskExecutor) RerankDocuments(ctx context.Context, owner stri
 // queued search query embedding and rerank tasks without holding DB locks
 // across provider HTTP calls.
 type CoreSearchWorker struct {
+	PrepareImage ImageQueryPreparer
 	Queue    SearchTaskQueue
 	Gate     *execution.DispatchGate
 	Resolver *execution.SnapshotCredentialResolver
@@ -368,10 +364,29 @@ func (w *CoreSearchWorker) executeTask(ctx context.Context, task postgres.CoreSe
 	transferAuthz := searchTransferChecker{gate: w.Gate, jobID: task.SnapshotJobID}
 
 	switch task.Kind {
-	case "embed_text":
-		var p searchEmbedTextPayload
-		if err := json.Unmarshal(task.PayloadJSON, &p); err != nil || strings.TrimSpace(p.QueryText) == "" {
-			return nil, "invalid_payload", jobs.ErrInvalidArgument
+	case "embed_text", "embed_image":
+		var item provider.EmbedItem
+		var digestInput string
+		var size int
+		if task.Kind == "embed_image" {
+			if w.PrepareImage == nil {
+				return nil, "image_query_unavailable", federation.ErrCoreUnavailable
+			}
+			image, err := w.PrepareImage(ctx, task, snap, binding)
+			if err != nil {
+				return nil, "image_query_denied", err
+			}
+			item.Image = &image
+			digestInput = hex.EncodeToString(image.SHA256[:])
+			size = len(image.Data)
+		} else {
+			var p searchEmbedTextPayload
+			if err := json.Unmarshal(task.PayloadJSON, &p); err != nil || strings.TrimSpace(p.QueryText) == "" {
+				return nil, "invalid_payload", jobs.ErrInvalidArgument
+			}
+			item.Text = p.QueryText
+			digestInput = p.QueryText
+			size = len(p.QueryText)
 		}
 		emb, err := providers.NewEmbeddings(binding.Client, providers.EmbeddingConfig{
 			Model:      binding.ModelCode,
@@ -382,7 +397,7 @@ func (w *CoreSearchWorker) executeTask(ctx context.Context, task postgres.CoreSe
 		if err != nil {
 			return nil, "adapter_init_failed", err
 		}
-		req := provider.EmbedRequest{Items: []provider.EmbedItem{{Text: p.QueryText}}}
+		req := provider.EmbedRequest{Items: []provider.EmbedItem{item}}
 		est := emb.Estimate(req.Items)
 		var outVec []float32
 		_, err = binding.Guard.Run(ctx, providerstep.CallSpec{
@@ -391,9 +406,9 @@ func (w *CoreSearchWorker) executeTask(ctx context.Context, task postgres.CoreSe
 			Profile:      binding.Profile,
 			Routing:      binding.Routing,
 			EstimatedUSD: est,
-			InputDigest:  providerstep.InputDigest("search_embed_text", task.SnapshotJobID, p.QueryText),
-			InputSummary: map[string]any{"kind": "embed_text", "bytes": len(p.QueryText)},
-			Purpose:      "core_search_embed_text",
+			InputDigest:  providerstep.InputDigest("search_"+task.Kind, task.SnapshotJobID, digestInput),
+			InputSummary: map[string]any{"kind": task.Kind, "bytes": size},
+			Purpose:      "core_search_" + task.Kind,
 			Price:        binding.Prices.Snapshot,
 			LogicalID:    budget.LogicalID(string(jobs.CapabilityEmbedding), task.SnapshotJobID, task.ID),
 			Transfer:     transferAuthz,

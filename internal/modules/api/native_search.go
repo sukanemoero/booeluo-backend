@@ -31,6 +31,10 @@ func (s *Server) coreSearch(w http.ResponseWriter, r *http.Request, p *principal
 		s.writeError(w, r, e)
 		return
 	}
+	if req.Mode == "image_query" && !slices.Contains(p.scopes, "backend.jobs.write") {
+		s.writeError(w, r, errForbidden)
+		return
+	}
 	if req.Validate() != nil {
 		s.writeError(w, r, badRequest("invalid_native_search", "invalid Search Profile query request"))
 		return

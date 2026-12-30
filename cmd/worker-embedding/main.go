@@ -59,6 +59,7 @@ import (
 	"github.com/sukanemoero/booeluo-backend/internal/infrastructure/fixturefs"
 	"github.com/sukanemoero/booeluo-backend/internal/infrastructure/natsjs"
 	"github.com/sukanemoero/booeluo-backend/internal/infrastructure/peertls"
+	"github.com/sukanemoero/booeluo-backend/internal/infrastructure/imagebox"
 	"github.com/sukanemoero/booeluo-backend/internal/infrastructure/postgres"
 	"github.com/sukanemoero/booeluo-backend/internal/infrastructure/securityclient"
 	"github.com/sukanemoero/booeluo-backend/internal/modules/aiwire"
@@ -78,6 +79,7 @@ const startupTimeout = time.Minute
 const healthcheckTimeout = 5 * time.Second
 
 func main() {
+	imagebox.MaybeRunChild()
 	os.Exit(run(os.Args[1:]))
 }
 
@@ -340,6 +342,7 @@ func serve(ctx context.Context, cfg *config.Config, log *slog.Logger) (err error
 		defer corePool.Close()
 		if cfg.Federation.IsIntegrated() && coreGate != nil {
 			searchWorker = &aiwire.CoreSearchWorker{
+				PrepareImage: aiwire.NewImageQueryPreparer(coreClient, imagebox.OptionsFromConfig(cfg.Security), cfg.Worker.MaxInputBytes),
 				Queue:    postgres.NewCoreSearchTaskStore(pool),
 				Gate:     coreGate,
 				Resolver: snapshotCreds,

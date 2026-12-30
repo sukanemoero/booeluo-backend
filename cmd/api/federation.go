@@ -150,6 +150,7 @@ func wireFederation(cfg *config.Config, pool *pgxpool.Pool, stores *api.Stores, 
 		if f.IsIntegrated() && coreClient != nil && pool != nil {
 			searchStore := aiwire.NewPostgresCoreSearchStore(postgres.NewCoreSearchStore(pool, aiwire.SnapshotCompatKey))
 			searchExec := aiwire.NewCoreSearchTaskExecutor(coord, postgres.NewCoreSearchTaskStore(pool), f.Delegation.RequiredACR)
+			searchExec.EnableImageQueries(postgres.NewNativeMediaLinkStore(pool), coreClient.BindNativeExecutionMedia)
 			stores.CoreSearch = aiwire.NewCoreSearch(aiwire.NewCoreSearchCoreClient(coreClient), searchStore, searchExec).Search
 		}
 		if f.IsIntegrated() && coreClient!=nil && baoClient!=nil {
