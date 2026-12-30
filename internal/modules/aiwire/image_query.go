@@ -73,7 +73,7 @@ func (e *CoreSearchTaskExecutor) EmbedImageQuery(ctx context.Context, owner stri
 	if err != nil {
 		return nil, err
 	}
-	if !pin.Source.Same(source) || !jobs.ValidTraceID(pin.AssetID) || pin.Revision < 1 {
+	if !pin.Source.Same(source) || !jobs.ValidTraceID(pin.AssetID) || pin.Revision < 1 || pin.Generation < 1 {
 		return nil, jobs.ErrInputInvalidated
 	}
 	// Core binds originals only to UUID execution IDs, never generic text search IDs.
@@ -131,9 +131,10 @@ func NewImageQueryPreparer(core ImageQueryReader, options imagebox.Options, maxB
 		var empty provider.Image
 		var pin postgres.ImageQueryPin
 		owner, err := federation.SubjectKey(snap.SubjectIssuer, snap.SubjectID)
-		if err != nil || owner != task.Owner || snap.JobID != task.SnapshotJobID || !jobs.ValidTraceID(snap.JobID) ||
+		if err != nil || task.Kind != "embed_image" || task.State != "running" || owner != task.Owner || snap.JobID != task.SnapshotJobID || !jobs.ValidTraceID(snap.JobID) ||
 			!task.ExpiresAt.After(time.Now()) || !imageQueryAllowed(snap.Snapshot.Revisions, snap.CoreRevisionID, binding.ModelRevision.ID) ||
-			json.Unmarshal(task.PayloadJSON, &pin) != nil || pin.Source.Validate() != nil || !jobs.ValidTraceID(pin.AssetID) {
+			json.Unmarshal(task.PayloadJSON, &pin) != nil || pin.Source.Validate() != nil || !jobs.ValidTraceID(pin.AssetID) ||
+			pin.Revision < 1 || pin.Generation < 1 || (pin.Source.ContentType != "image/jpeg" && pin.Source.ContentType != "image/png") {
 			return empty, jobs.ErrInputInvalidated
 		}
 		box, err := imagebox.NewRunner(options)
@@ -144,14 +145,18 @@ func NewImageQueryPreparer(core ImageQueryReader, options imagebox.Options, maxB
 		if err != nil {
 			return empty, err
 		}
-		profile := imaging.BuiltinProfiles()[imaging.ProfileWholeJPEG1536]
+		profileID := imaging.ProfileWholeJPEG1536
+		if binding.ConditionalPreprocessing {
+			profileID = content.WholeConditionalProfile
+		}
+		profile := imaging.BuiltinProfiles()[profileID]
 		derived, err := box.Derive(ctx, raw, []content.PreprocessProfile{profile}, nil)
 		if err != nil || derived.Problem != nil || len(derived.Derivatives) != 1 || derived.Derivatives[0].ProfileID != profile.ID {
 			return empty, jobs.ErrInputInvalidated
 		}
 		blob := derived.Derivatives[0].Blob
 		image := provider.Image{MediaType: blob.MediaType, Width: blob.Width, Height: blob.Height, Data: blob.Bytes, SHA256: sha256.Sum256(blob.Bytes)}
-		if blob.MediaType != "image/jpeg" || !slices.Equal(image.SHA256[:], blob.SHA256) ||
+		if (blob.MediaType != "image/jpeg" && blob.MediaType != "image/png") || !slices.Equal(image.SHA256[:], blob.SHA256) ||
 			image.Validate(provider.DefaultMaxLongSide, provider.DefaultMaxImageBytes) != nil {
 			return empty, jobs.ErrInputMismatch
 		}
