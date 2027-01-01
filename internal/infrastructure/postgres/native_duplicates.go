@@ -3,6 +3,7 @@ package postgres
 import (
 	"context"
 
+	corecontent "github.com/sukanemoero/booeluo-backend/internal/core/content"
 	"github.com/sukanemoero/booeluo-backend/internal/core/federation"
 	"github.com/sukanemoero/booeluo-backend/internal/core/jobs"
 	"github.com/sukanemoero/booeluo-backend/internal/core/views"
@@ -85,7 +86,7 @@ const nativeDuplicatesSQL = `WITH visible AS MATERIALIZED (
 )` + duplicateVersionsSQL
 
 func (s *ViewStore) NativeDuplicateGroups(ctx context.Context, owner string, ids, profiles []string, after string, fetch int) ([]views.DuplicateGroup, error) {
-	if !nativeOwner.MatchString(owner) || fetch < 1 || fetch > 101 {
+	if !nativeOwner.MatchString(owner) || fetch < 1 || fetch > 101 || (after != "" && !corecontent.ValidUUID(after)) {
 		return nil, jobs.ErrInvalidArgument
 	}
 	return s.listGroups(ctx, nativeDuplicatesSQL, "", ids, profiles, owner, false, after, fetch)

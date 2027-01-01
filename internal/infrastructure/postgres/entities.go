@@ -195,7 +195,7 @@ func scanReview(r pgx.Row) (knowledge.ReviewItem, error) {
 // ReviewItem reads the current durable status by ID independently of the list.
 func (s *SemanticStore) ReviewItem(ctx context.Context, id string) (knowledge.ReviewItem, error) {
 	it, err := scanReview(s.pool.QueryRow(ctx, reviewSelect+` WHERE id = $1`, id))
-	return it, wrapNotFound(err, "review item")
+	return it, mapErr(wrapNotFound(err, "review item"))
 }
 
 // ReviewItems filters before applying the sort key and bounded page size.
@@ -216,9 +216,10 @@ func (s *SemanticStore) ReviewItems(ctx context.Context, principal string, q kno
 		  AND ($5::timestamptz IS NULL OR (created_at, id) `+op+` ($5, $6::uuid))
 		ORDER BY created_at `+order+`, id `+order+` LIMIT $7`, q.State, q.Kind, q.Unread, principal, at, id, q.Limit+1)
 	if err != nil {
-		return nil, err
+		return nil, mapErr(err)
 	}
-	return pgx.CollectRows(rows, func(r pgx.CollectableRow) (knowledge.ReviewItem, error) { return scanReview(r) })
+	items, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (knowledge.ReviewItem, error) { return scanReview(r) })
+	return items, mapErr(err)
 }
 
 // DecideReview approves or rejects an open review item. Approving an
