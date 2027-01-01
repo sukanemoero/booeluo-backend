@@ -57,6 +57,25 @@ tags:
   - name: operations
   - name: knowledge
 paths:
+  /v1/build-info:
+    get:
+      tags: [operations]
+      operationId: getBackendBuildInfo
+      responses:
+        '200':
+          description: Verified build metadata only. Unknown values are null.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [component, version, commit, channel, built_at]
+                properties:
+                  component: {const: backend}
+                  version: {type: [string, 'null']}
+                  commit: {type: [string, 'null']}
+                  channel: {type: [string, 'null']}
+                  built_at: {type: [string, 'null'], format: date-time}
+        '401': {description: Authentication required}
   /v1/capabilities:
     get:
       tags: [operations]
@@ -80,6 +99,15 @@ paths:
                   version: {type: string, const: '1'}
                   service: {type: string, const: booeluo-backend}
                   auth_mode: {type: string, enum: [standalone, integrated]}
+                  ux_features:
+                    type: object
+                    additionalProperties: {type: boolean}
+                    properties:
+                      build_info_v1: {type: boolean}
+                      review_lookup_v1: {type: boolean}
+                      duplicate_groups_v1: {type: boolean}
+                      job_attention_v1: {type: boolean}
+                      characters_v1: {type: boolean}
                   capabilities:
                     type: object
                     additionalProperties: {type: boolean}
@@ -861,6 +889,126 @@ paths:
               schema: {$ref: '#/components/schemas/UploadReceiptList'}
         '400': {$ref: '#/components/responses/BadRequest'}
         '401': {$ref: '#/components/responses/Unauthorized'}
+  /v1/jobs/attention:
+    get:
+      operationId: listJobAttention
+      description: Counts visible asset revisions before paging. Uncertain outcomes require reconciliation.
+      parameters:
+        - {name: X-Core-Delegation-Token, in: header, description: Required for native Core source authorization in integrated mode., schema: {type: string, writeOnly: true}}
+        - {name: limit, in: query, schema: {type: integer, minimum: 1, maximum: 100, default: 20}}
+        - {name: cursor, in: query, schema: {type: string, pattern: '^[A-Za-z0-9_-]{1,512}$'}}
+        - {name: post_id, in: query, schema: {type: integer, minimum: 1, maximum: 9007199254740991}}
+        - {name: reason, in: query, schema: {enum: [uncertain, approval, retryable]}}
+      responses:
+        '200':
+          description: Authorized result
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AttentionPage' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+  /v1/characters:
+    get:
+      operationId: listCharacters
+      description: Standalone Booru only. Confirmed entities with live image evidence only.
+      parameters:
+        - {name: limit, in: query, schema: {type: integer, minimum: 1, maximum: 100, default: 20}}
+        - {name: cursor, in: query, schema: {type: string, pattern: '^[A-Za-z0-9_-]{1,512}$'}}
+        - {name: q, in: query, schema: {type: string, maxLength: 256}}
+      responses:
+        '200':
+          description: Authorized result
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CharacterPage' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+  /v1/characters/{id}:
+    get:
+      operationId: getCharacter
+      description: Standalone Booru only. Images with confirmed co-occurrence when with is present.
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string, format: uuid}}
+        - {name: limit, in: query, schema: {type: integer, minimum: 1, maximum: 100, default: 20}}
+        - {name: cursor, in: query, schema: {type: string, pattern: '^[A-Za-z0-9_-]{1,512}$'}}
+        - {name: with, in: query, schema: {type: string, format: uuid}}
+      responses:
+        '200':
+          description: Authorized result
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CharacterDetail' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+  /v1/duplicate-groups:
+    get:
+      operationId: listDuplicateGroups
+      description: |-
+        Unresolved groups visible to this caller. Similarity is not proof of identity.
+        Integrated mode requires backend.jobs.read or backend.jobs.write plus a same-subject
+        Core token with core.library.read. Visual matches also require core.registry.use
+        and live permission on the embedding Profile. Scan limits return 503.
+      parameters:
+        - {name: X-Core-Delegation-Token, in: header, description: Required for native Core source authorization in integrated mode., schema: {type: string, writeOnly: true}}
+        - {name: limit, in: query, schema: {type: integer, minimum: 1, maximum: 100, default: 20}}
+        - {name: cursor, in: query, schema: {type: string, pattern: '^[A-Za-z0-9_-]{1,512}$'}}
+      responses:
+        '200':
+          description: Authorized result
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/DuplicatePage' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+  /v1/duplicate-groups/{id}/resolution:
+    post:
+      operationId: resolveDuplicateGroup
+      description: |-
+        Record a personal decision for the current visible version. Never deletes an image.
+        Integrated mode requires backend.jobs.write and the same Core permissions as the list.
+        An identical replay succeeds while the group is current. A conflicting choice returns 409.
+      parameters:
+        - {name: X-Core-Delegation-Token, in: header, description: Required for native Core source authorization in integrated mode., schema: {type: string, writeOnly: true}}
+        - {name: id, in: path, required: true, schema: {type: string, format: uuid}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [version, resolution]
+              additionalProperties: false
+              properties:
+                version: {type: string, pattern: '^[A-Za-z0-9_-]{1,128}$'}
+                resolution: {enum: [keep_all, versions, dismiss]}
+      responses:
+        '200':
+          description: Authorized result
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/DuplicateDecision' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '503': { $ref: '#/components/responses/Unavailable' }
   /v1/jobs/{id}:
     get:
       tags: [jobs]
@@ -1908,19 +2056,54 @@ paths:
       summary: Review queue (admin)
       parameters:
         - {name: state, in: query, schema: {type: string, enum: [open, approved, rejected], default: open}}
-        - {name: limit, in: query, schema: {type: integer, minimum: 1, maximum: 100}}
+        - {name: kind, in: query, schema: {type: string, enum: [entity_merge, entity_link]}}
+        - {name: order, in: query, schema: {type: string, enum: [oldest, newest], default: oldest}}
+        - name: unread
+          in: query
+          description: Filter by whether the caller has yet to decide on the returned evidence. A lookup never marks evidence as read.
+          schema: {type: boolean}
+        - {name: limit, in: query, schema: {type: integer, minimum: 1, maximum: 100, default: 20}}
+        - name: cursor
+          in: query
+          description: Opaque position returned by this endpoint for this administrator and the same filters and order.
+          schema: {type: string, minLength: 1, maxLength: 512, pattern: '^[A-Za-z0-9_-]+$'}
       responses:
         '200':
-          description: Items, oldest first.
+          description: Items sorted by creation time and UUID in the requested direction; next is null on the final page.
           content:
             application/json:
               schema:
                 type: object
+                required: [items, next]
                 properties:
                   items: {type: array, items: {$ref: '#/components/schemas/ReviewItem'}}
+                  next: {type: [string, 'null']}
         '400': {$ref: '#/components/responses/BadRequest'}
         '401': {$ref: '#/components/responses/Unauthorized'}
         '403': {$ref: '#/components/responses/Forbidden'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+  /v1/review/items/{id}:
+    get:
+      tags: [knowledge]
+      operationId: getReviewItem
+      summary: Look up a review item by ID in any state (admin)
+      description: Read the durable state after an interrupted decision request. A missing item does not establish an outcome.
+      parameters:
+        - $ref: '#/components/parameters/ResourceId'
+      responses:
+        '200':
+          description: The current review item.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [item]
+                properties:
+                  item: {$ref: '#/components/schemas/ReviewItem'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
         '503': {$ref: '#/components/responses/Unavailable'}
   /v1/review/items/{id}/approve:
     post:
@@ -1933,14 +2116,14 @@ paths:
         required: false
         content:
           application/json:
-            schema: {$ref: '#/components/schemas/NoteRequest'}
+            schema: {$ref: '#/components/schemas/ReviewDecisionRequest'}
       responses:
         '200': {$ref: '#/components/responses/ReviewDecision'}
         '400': {$ref: '#/components/responses/BadRequest'}
         '401': {$ref: '#/components/responses/Unauthorized'}
         '403': {$ref: '#/components/responses/Forbidden'}
         '404': {$ref: '#/components/responses/NotFound'}
-        '409': {$ref: '#/components/responses/KnowledgeConflict'}
+        '409': {$ref: '#/components/responses/ReviewConflict'}
         '503': {$ref: '#/components/responses/Unavailable'}
   /v1/review/items/{id}/reject:
     post:
@@ -1953,14 +2136,14 @@ paths:
         required: false
         content:
           application/json:
-            schema: {$ref: '#/components/schemas/NoteRequest'}
+            schema: {$ref: '#/components/schemas/ReviewDecisionRequest'}
       responses:
         '200': {$ref: '#/components/responses/ReviewDecision'}
         '400': {$ref: '#/components/responses/BadRequest'}
         '401': {$ref: '#/components/responses/Unauthorized'}
         '403': {$ref: '#/components/responses/Forbidden'}
         '404': {$ref: '#/components/responses/NotFound'}
-        '409': {$ref: '#/components/responses/KnowledgeConflict'}
+        '409': {$ref: '#/components/responses/ReviewConflict'}
         '503': {$ref: '#/components/responses/Unavailable'}
   /v1/review/entities/merge:
     post:
@@ -4805,6 +4988,11 @@ components:
             properties:
               item: {$ref: '#/components/schemas/ReviewItem'}
               entity_change: {$ref: '#/components/schemas/EntityChange'}
+    ReviewConflict:
+      description: '`conflict` if the item was already decided; `evidence_changed` if the evidence version no longer matches or a guarded merge target changed. Look up the item again before taking any further action.'
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/Error'}
     # ---- end of the retrieval + semantic responses
     # ---- Writeback responses (S5 additive block)
     WritebackRefused:
@@ -4847,6 +5035,78 @@ components:
         image/gif: {schema: {type: string, format: binary}}
         image/webp: {schema: {type: string, format: binary}}
   schemas:
+    LibraryImage:
+      type: object
+      required: [asset_id, revision]
+      properties:
+        asset_id: {type: string, format: uuid}
+        revision: {type: integer, minimum: 1}
+    AttentionImage:
+      allOf:
+        - { $ref: '#/components/schemas/LibraryImage' }
+        - type: object
+          required: [post_id, job_count, reasons]
+          properties:
+            post_id: {type: [integer, 'null'], minimum: 1}
+            job_count: {type: integer, minimum: 1}
+            reasons: {type: array, items: {enum: [uncertain, approval, retryable]}}
+    CharacterSummary:
+      type: object
+      required: [id, name, aliases, works, cover_asset_id, cover_revision]
+      properties:
+        id: {type: string, format: uuid}
+        name: {type: string}
+        aliases: {type: array, items: {type: string}}
+        works: {type: array, items: {type: string}}
+        cover_asset_id: {type: string, format: uuid}
+        cover_revision: {type: integer, minimum: 1}
+    CharacterDetail:
+      allOf:
+        - { $ref: '#/components/schemas/CharacterSummary' }
+        - type: object
+          required: [related, images]
+          properties:
+            related: {type: array, items: { $ref: '#/components/schemas/CharacterSummary' }}
+            images: { $ref: '#/components/schemas/CharacterImages' }
+    DuplicateGroup:
+      type: object
+      required: [id, version, reason, members]
+      properties:
+        id: {type: string, format: uuid}
+        version: {type: string}
+        reason: {enum: [exact, similar]}
+        members: {type: array, minItems: 2, items: { $ref: '#/components/schemas/LibraryImage' }}
+    DuplicateDecision:
+      type: object
+      required: [id, resolution]
+      properties:
+        id: {type: string, format: uuid}
+        resolution: {enum: [keep_all, versions, dismiss]}
+    AttentionPage:
+      type: object
+      required: [items, next, total_images]
+      properties:
+        items: {type: array, items: { $ref: '#/components/schemas/AttentionImage' }}
+        next: {type: [string, 'null']}
+        total_images: {type: integer, minimum: 0}
+    CharacterPage:
+      type: object
+      required: [items, next]
+      properties:
+        items: {type: array, items: { $ref: '#/components/schemas/CharacterSummary' }}
+        next: {type: [string, 'null']}
+    CharacterImages:
+      type: object
+      required: [items, next]
+      properties:
+        items: {type: array, items: { $ref: '#/components/schemas/LibraryImage' }}
+        next: {type: [string, 'null']}
+    DuplicatePage:
+      type: object
+      required: [items, next]
+      properties:
+        items: {type: array, items: { $ref: '#/components/schemas/DuplicateGroup' }}
+        next: {type: [string, 'null']}
     AIConfigurationProfile:
       type: object
       additionalProperties: false
@@ -6246,6 +6506,7 @@ components:
         created_at: {$ref: '#/components/schemas/Timestamp'}
     ReviewItem:
       type: object
+      required: [id, kind, state, created_at, payload, evidence_version, has_unread_evidence]
       properties:
         id: {type: string, format: uuid}
         kind: {type: string, enum: [entity_merge, entity_link]}
@@ -6259,6 +6520,12 @@ components:
         decided_at: {$ref: '#/components/schemas/Timestamp'}
         decision_note: {type: string}
         created_at: {$ref: '#/components/schemas/Timestamp'}
+        evidence_version:
+          type: string
+          description: Opaque version of the proposal evidence, unchanged by a decision.
+        has_unread_evidence:
+          type: boolean
+          description: True until this administrator decides on the evidence. Reading the item never changes this flag.
     EntityChange:
       type: object
       properties:
@@ -6279,6 +6546,16 @@ components:
       additionalProperties: false
       properties:
         note: {type: string, maxLength: 512}
+    ReviewDecisionRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        note: {type: string, maxLength: 512}
+        expected_evidence_version:
+          type: string
+          minLength: 1
+          maxLength: 128
+          description: Send the evidence_version returned by the server. Optional for legacy clients; when present it is checked inside the decision transaction.
     # ---- end of the retrieval + semantic components
     # ---- Regions + comparison components (S4; additive block)
     Box:

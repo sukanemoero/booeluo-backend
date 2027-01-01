@@ -648,7 +648,8 @@ func TestEntitiesReviewNoTransitiveMergeAndSplit(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	items, err := e.facade.ReviewItems(e.ctx, "open", 10)
+	openQuery := knowledge.ReviewQuery{State: "open", Limit: 10}
+	items, err := e.facade.ReviewItems(e.ctx, admin, openQuery)
 	if err != nil || len(items) != 2 {
 		t.Fatalf("review items %+v %v", items, err)
 	}
@@ -673,21 +674,21 @@ func TestEntitiesReviewNoTransitiveMergeAndSplit(t *testing.T) {
 			xy = it
 		}
 	}
-	it, change, err := e.facade.DecideReview(e.ctx, admin, xy.ID, true, "same character")
+	it, change, err := e.facade.DecideReview(e.ctx, admin, xy.ID, knowledge.ReviewDecision{Approve: true, Note: "same character"})
 	if err != nil || it.State != "approved" || change == nil || change.Action != "merge" {
 		t.Fatalf("approve %+v %+v %v", it, change, err)
 	}
-	if _, _, err := e.facade.DecideReview(e.ctx, admin, xy.ID, false, ""); !errors.Is(err, jobs.ErrConflict) {
+	if _, _, err := e.facade.DecideReview(e.ctx, admin, xy.ID, knowledge.ReviewDecision{}); !errors.Is(err, jobs.ErrConflict) {
 		t.Fatalf("second decision: %v", err)
 	}
 	if st, into := nodeStatus(t, e, nz); st != "candidate" || into != nil {
 		t.Fatalf("Z was merged transitively: %s %v", st, into)
 	}
-	if open, _ := e.facade.ReviewItems(e.ctx, "open", 10); len(open) != 1 || open[0].ID != yz.ID {
+	if open, _ := e.facade.ReviewItems(e.ctx, admin, openQuery); len(open) != 1 || open[0].ID != yz.ID {
 		t.Fatalf("open items %+v", open)
 	}
 	// Reject Y~Z; rebuilding never re-proposes it.
-	if _, _, err := e.facade.DecideReview(e.ctx, admin, yz.ID, false, "different"); err != nil {
+	if _, _, err := e.facade.DecideReview(e.ctx, admin, yz.ID, knowledge.ReviewDecision{Note: "different"}); err != nil {
 		t.Fatal(err)
 	}
 	r, err := e.facade.RebuildSnapshot(e.ctx, admin, a2.AssetID, 0)

@@ -27,6 +27,7 @@ type PeerReadinessProbes struct {
 }
 
 var federationRouteTable = []routeSpec{
+	{http.MethodGet, "/v1/build-info", authClient, false, (*Server).buildInfo},
 	{http.MethodGet, "/v1/capabilities", authNone, false, (*Server).capabilities},
 	{http.MethodGet, "/v1/jobs/{id}/execution-snapshot", authClient, false, (*Server).jobExecutionSnapshot},
 	{http.MethodPost, "/v1/jobs/{id}/execution-snapshot", authClient, false, (*Server).redeemJobExecutionSnapshot},
@@ -47,9 +48,19 @@ type capabilitiesResponse struct {
 	Version          string            `json:"version"`
 	Service          string            `json:"service"`
 	AuthMode         string            `json:"auth_mode"`
+	UXFeatures       map[string]bool   `json:"ux_features"`
 	Capabilities     map[string]bool   `json:"capabilities"`
 	Dependencies     map[string]string `json:"dependencies"`
 	PendingContracts []string          `json:"pending_contracts"`
+}
+
+// The runtime has no attested release manifest. A module's Go version, a
+// checkout branch or a process start time is not a deployment version.
+func (s *Server) buildInfo(w http.ResponseWriter, r *http.Request, _ *principal) {
+	w.Header().Set("Cache-Control", "no-store")
+	s.writeJSON(w, r, http.StatusOK, map[string]any{
+		"component": "backend", "version": nil, "commit": nil, "channel": nil, "built_at": nil,
+	})
 }
 
 func probeStatus(ctx context.Context, fn func(context.Context) error) string {
@@ -80,10 +91,21 @@ func (s *Server) capabilities(w http.ResponseWriter, r *http.Request, _ *princip
 		}
 	}
 
+	_, duplicates := s.duplicateGroupsStore()
+	coreStatus := probeStatus(r.Context(), s.opts.PeerReadiness.Core)
+	dataReady := dbStatus == "ready"
+	mediaReady := dataReady && (s.opts.AuthMode != federation.AuthModeIntegrated || coreStatus == "ready")
 	resp := capabilitiesResponse{
 		Version:  "1",
 		Service:  "booeluo-backend",
 		AuthMode: authMode,
+		UXFeatures: map[string]bool{
+			"build_info_v1":       true,
+			"review_lookup_v1":    dataReady && s.st.Knowledge != nil,
+			"duplicate_groups_v1": mediaReady && duplicates,
+			"job_attention_v1":    mediaReady && s.jobAttentionEnabled(),
+			"characters_v1":       mediaReady && s.charactersEnabled(),
+		},
 		Capabilities: map[string]bool{
 			"jobs":                      true,
 			"uploads":                   s.opts.Uploads.Enabled,
@@ -106,7 +128,7 @@ func (s *Server) capabilities(w http.ResponseWriter, r *http.Request, _ *princip
 			"database":         dbStatus,
 			"security_oidc":    probeStatus(r.Context(), s.opts.PeerReadiness.SecurityOIDC),
 			"security_openbao": probeStatus(r.Context(), s.opts.PeerReadiness.SecurityOpenBao),
-			"core":             probeStatus(r.Context(), s.opts.PeerReadiness.Core),
+			"core":             coreStatus,
 		},
 		PendingContracts: []string{},
 	}

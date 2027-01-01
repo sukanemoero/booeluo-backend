@@ -17,6 +17,7 @@
 package knowledge
 
 import (
+	"errors"
 	"fmt"
 	"regexp"
 	"strings"
@@ -447,18 +448,44 @@ const (
 
 // ReviewItem is a queued human decision.
 type ReviewItem struct {
-	ID           string
-	Kind         string
-	NodeA, NodeB string
-	AssetID      string
-	Revision     int
-	Payload      []byte
-	State        string
-	DecidedBy    string
-	DecidedAt    *time.Time
-	DecisionNote string
-	CreatedAt    time.Time
+	ID              string
+	Kind            string
+	NodeA, NodeB    string
+	AssetID         string
+	Revision        int
+	Payload         []byte
+	State           string
+	DecidedBy       string
+	DecidedAt       *time.Time
+	DecisionNote    string
+	CreatedAt       time.Time
+	EvidenceVersion string
 }
+
+// ReviewQuery selects one page of the review queue.
+type ReviewQuery struct {
+	State  string
+	Kind   string
+	Newest bool
+	Unread *bool
+	Limit  int
+	After  *ReviewPosition
+}
+
+// ReviewPosition is the stable sort key shared by both orders.
+type ReviewPosition struct {
+	CreatedAt time.Time
+	ID        string
+}
+
+// ReviewDecision carries an optional evidence precondition for legacy clients.
+type ReviewDecision struct {
+	Approve                 bool
+	Note                    string
+	ExpectedEvidenceVersion string
+}
+
+var ErrReviewEvidenceChanged = errors.New("review evidence changed")
 
 // SplitRequest moves aliases and edges of an entity to a new entity.
 type SplitRequest struct {

@@ -30,8 +30,9 @@ type Store interface {
 	CommitSnapshot(ctx context.Context, lease *jobs.Lease, c knowledge.SnapshotCommit) (knowledge.RebuildResult, error)
 	SnapshotRevisions(ctx context.Context, after knowledge.RevisionKey, limit int) ([]knowledge.RevisionKey, error)
 
-	ReviewItems(ctx context.Context, state string, limit int) ([]knowledge.ReviewItem, error)
-	DecideReview(ctx context.Context, principal, id string, approve bool, note string) (knowledge.ReviewItem, *knowledge.EntityChange, error)
+	ReviewItem(ctx context.Context, id string) (knowledge.ReviewItem, error)
+	ReviewItems(ctx context.Context, principal string, q knowledge.ReviewQuery) ([]knowledge.ReviewItem, error)
+	DecideReview(ctx context.Context, principal, id string, decision knowledge.ReviewDecision) (knowledge.ReviewItem, *knowledge.EntityChange, error)
 	MergeEntities(ctx context.Context, principal, from, into, reviewItemID, note string) (knowledge.EntityChange, error)
 	SplitEntity(ctx context.Context, principal, nodeID string, req knowledge.SplitRequest) (knowledge.EntityChange, error)
 }
@@ -294,32 +295,43 @@ func (s *Service) Reconcile(ctx context.Context, batch, maxRevisions int) (Recon
 	return out, nil
 }
 
-// ReviewItems lists review items by state (default open).
-func (s *Service) ReviewItems(ctx context.Context, state string, limit int) ([]knowledge.ReviewItem, error) {
-	if state == "" {
-		state = "open"
+// ReviewItem returns an administrator's requested review item in any state.
+func (s *Service) ReviewItem(ctx context.Context, v knowledge.Viewer, id string) (knowledge.ReviewItem, error) {
+	if !v.Admin || !content.ValidUUID(id) {
+		return knowledge.ReviewItem{}, fmt.Errorf("%w: review item", jobs.ErrNotFound)
 	}
-	if state != "open" && state != "approved" && state != "rejected" {
+	return s.st.ReviewItem(ctx, id)
+}
+
+// ReviewItems fetches a bounded page and one extra item to detect a next page.
+func (s *Service) ReviewItems(ctx context.Context, v knowledge.Viewer, q knowledge.ReviewQuery) ([]knowledge.ReviewItem, error) {
+	if !v.Admin {
+		return nil, jobs.ErrNotFound
+	}
+	if q.State != "open" && q.State != "approved" && q.State != "rejected" {
 		return nil, fmt.Errorf("%w: state must be open, approved or rejected", jobs.ErrInvalidArgument)
 	}
-	if limit < 1 || limit > knowledge.MaxReviewPage {
-		limit = knowledge.MaxReviewPage
+	if q.Kind != "" && q.Kind != "entity_merge" && q.Kind != "entity_link" {
+		return nil, fmt.Errorf("%w: kind must be entity_merge or entity_link", jobs.ErrInvalidArgument)
 	}
-	return s.st.ReviewItems(ctx, state, limit)
+	if q.Limit < 1 || q.Limit > knowledge.MaxReviewPage {
+		return nil, fmt.Errorf("%w: limit is out of range", jobs.ErrInvalidArgument)
+	}
+	return s.st.ReviewItems(ctx, v.Principal, q)
 }
 
 // DecideReview approves or rejects an open item. Approving an
 // entity_merge merges node_b into node_a (a human decision, recorded in
 // the entity history); rejecting keeps both entities and prevents the same
 // proposal from being raised again.
-func (s *Service) DecideReview(ctx context.Context, v knowledge.Viewer, id string, approve bool, note string) (knowledge.ReviewItem, *knowledge.EntityChange, error) {
-	if !content.ValidUUID(id) {
+func (s *Service) DecideReview(ctx context.Context, v knowledge.Viewer, id string, decision knowledge.ReviewDecision) (knowledge.ReviewItem, *knowledge.EntityChange, error) {
+	if !v.Admin || !content.ValidUUID(id) {
 		return knowledge.ReviewItem{}, nil, fmt.Errorf("%w: review item", jobs.ErrNotFound)
 	}
-	if len(note) > knowledge.MaxNoteLen {
+	if len(decision.Note) > knowledge.MaxNoteLen {
 		return knowledge.ReviewItem{}, nil, fmt.Errorf("%w: note too long", jobs.ErrInvalidArgument)
 	}
-	return s.st.DecideReview(ctx, v.Principal, id, approve, note)
+	return s.st.DecideReview(ctx, v.Principal, id, decision)
 }
 
 // MergeEntities merges from into into (human action).

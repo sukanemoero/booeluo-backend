@@ -523,6 +523,11 @@ var routeTable = []routeSpec{
 	{http.MethodPost, "/v1/jobs", authClient, false, (*Server).createJob},
 	{http.MethodPost, "/v1/uploads", authClient, false, (*Server).upload},
 	{http.MethodGet, "/v1/jobs", authClient, false, (*Server).listJobs},
+	{http.MethodGet, "/v1/jobs/attention", authClient, false, (*Server).jobAttention},
+	{http.MethodGet, "/v1/characters", authClient, false, (*Server).listCharacters},
+	{http.MethodGet, "/v1/characters/{id}", authClient, false, (*Server).getCharacter},
+	{http.MethodGet, "/v1/duplicate-groups", authClient, false, (*Server).listDuplicateGroups},
+	{http.MethodPost, "/v1/duplicate-groups/{id}/resolution", authClient, false, (*Server).resolveDuplicateGroup},
 	{http.MethodGet, "/v1/jobs/{id}", authClient, false, (*Server).getJob},
 	{http.MethodGet, "/v1/jobs/{id}/events", authClient, true, (*Server).jobEvents},
 	{http.MethodPost, "/v1/jobs/{id}/retry", authClient, false, (*Server).retryJob},
@@ -560,6 +565,11 @@ func (s *Server) routes() http.Handler {
 	}
 	// A known path with another method: 405 with Allow (JSON body).
 	for _, pattern := range order {
+		// The generic /jobs/{id} fallback already returns 405 with Allow: GET.
+		// A methodless literal would conflict with GET /jobs/{id} in ServeMux.
+		if pattern == "/v1/jobs/attention" {
+			continue
+		}
 		methods := allowed[pattern]
 		route := pattern
 		mux.Handle(pattern, s.wrap(routeSpec{pattern: route, h: func(s *Server, w http.ResponseWriter, r *http.Request, _ *principal) {

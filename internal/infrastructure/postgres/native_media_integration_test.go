@@ -136,15 +136,22 @@ func TestIntegrationNativeProfileVisionCommit(t *testing.T){
     for _,table:=range []string{"asset_storage","booru_upload_operations"}{if f.count(t,"SELECT count(*) FROM "+table+" WHERE asset_id=$1",link.AssetID)!=0{t.Fatal("legacy storage fabricated")}}
 }
 
-func TestIntegrationNativeProfileWholeImageCommit(t *testing.T){
-    f:=newFixture(t);ctx:=testCtx(t)
+func seedNativeWholeImage(t *testing.T,f *fixture,second bool)(string,federation.NativeMediaLink,federation.MaterializedBinding,string){
+    t.Helper()
+    ctx:=testCtx(t)
     issuer,subject:="https://security.invalid/realms/booeluo","native-image"
     owner,_:=federation.SubjectKey(issuer,subject)
     src:=federation.NativeMediaSource{SchemaVersion:1,PostID:42,IngestionID:"11111111-1111-4111-8111-111111111111",MediaRevision:1,
         SHA256:strings.Repeat("a",64),MD5:strings.Repeat("b",32),FileSize:123,ContentType:"image/png",VerifiedAt:time.Date(2026,12,28,0,0,0,0,time.UTC)}
+    if second {
+        src.PostID=43
+        src.IngestionID="22222222-2222-4222-8222-222222222222"
+        src.SHA256=strings.Repeat("c",64)
+        src.MD5=strings.Repeat("d",32)
+    }
     links:=NewNativeMediaLinkStore(f.pool)
     link,_,err:=links.ResolveNativeMedia(ctx,owner,src,true);if err!=nil{t.Fatal(err)}
-    req:=jobs.ReprocessRequest{Principal:owner,AssetID:link.AssetID,Revision:1,Generation:link.Generation,Target:jobs.P2EmbedImageStep,Key:"native-image"}
+    req:=jobs.ReprocessRequest{Principal:owner,AssetID:link.AssetID,Revision:1,Generation:link.Generation,Target:jobs.P2EmbedImageStep,Key:src.IngestionID}
     id:=jobs.CoreReprocessJobID(owner,req.Key)
     conn,model:=int64(10),int64(20)
     snap:=federation.ExecutionSnapshot{SchemaVersion:2,RootKind:"profile",RootResourceID:3,RootRevisionID:30,JobID:id,SnapshotID:"sha256:"+strings.Repeat("d",64),
@@ -153,7 +160,7 @@ func TestIntegrationNativeProfileWholeImageCommit(t *testing.T){
             {ID:model,ResourceID:2,Kind:"model",DependencyID:&conn,Settings:json.RawMessage(`{"model_code":"fixture/embedding","capabilities":["embeddings"],"modalities":["text","image"],"embedding_dimensions":2}`)},
             {ID:30,ResourceID:3,Kind:"profile",Settings:json.RawMessage(`{}`),Bindings:[]federation.Binding{{Role:"embedding",ModelRevisionID:model}}},
         },EffectiveBindings:[]federation.EffectiveBinding{{Role:"embedding",ModelRevisionID:model}}}
-    receipt:=federation.StoredSnapshot{JobID:id,CoreResourceID:3,CoreRevisionID:30,SnapshotID:snap.SnapshotID,SubjectIssuer:issuer,SubjectID:subject,GrantJTI:"native-image-fixture",WorkloadIdentity:"spiffe://security.example.internal/workload/backend",Snapshot:snap}
+    receipt:=federation.StoredSnapshot{JobID:id,CoreResourceID:3,CoreRevisionID:30,SnapshotID:snap.SnapshotID,SubjectIssuer:issuer,SubjectID:subject,GrantJTI:src.IngestionID,WorkloadIdentity:"spiffe://security.example.internal/workload/backend",Snapshot:snap}
     pr:=jobs.Profile{ID:"core-"+strings.Repeat("a",56),Capability:jobs.CapabilityEmbedding,Provider:"openrouter",Model:"fixture/embedding",ModelRevision:"20",Connection:"core-conn-1",PreprocessingFingerprint:"remote-whole-1536",ContractVersion:"openrouter-embeddings.v1",Dimension:2,Params:`{"core_binding_role":"embedding","core_root_resource_id":3,"core_root_revision_id":30}`}
     space:=vectors.Space{ID:pr.ID,Dimension:2,Metric:vectors.Cosine,Normalization:vectors.NormNone}
     member:=vectors.Member{SpaceID:pr.ID,ProfileID:pr.ID,Role:vectors.RoleBoth,Scopes:[]vectors.InputScope{vectors.ScopeFull,vectors.ScopeText}}
@@ -202,12 +209,22 @@ func TestIntegrationNativeProfileWholeImageCommit(t *testing.T){
     if got:=r.queueDue(t);!slices.Equal(got,[]string{jobs.P2IndexStep}){t.Fatalf("index queue: %v",got)}
     r.complete(t,r.static(t,jobs.P2IndexStep),StepResult{Output:json.RawMessage(`{"index_scope":"core_native_direct"}`)})
     if r.jobState(t)!=jobs.StateSucceeded{t.Fatal("native image job did not finish")}
+    return owner,link,prepared.Bindings[0],artifacts[0].ID
+}
+
+func TestIntegrationNativeProfileWholeImageCommit(t *testing.T){
+    f:=newFixture(t);ctx:=testCtx(t)
+    owner,link,binding,artifactID:=seedNativeWholeImage(t,f,false)
+    links:=NewNativeMediaLinkStore(f.pool)
+    src:=link.Source
+    vs:=NewVectorStore(f.pool)
+    job,err:=f.jobs.Get(ctx,jobs.CoreReprocessJobID(owner,src.IngestionID));if err!=nil{t.Fatal(err)}
+    sv,err:=vs.JobStepVector(ctx,job,jobs.P2EmbedImageStep);if err!=nil{t.Fatal(err)}
     search:=federation.NativeSimilarityRequest{ResourceID:3,RevisionID:30,Role:"embedding",TopK:20}
-    binding:=prepared.Bindings[0]
     candidates,more,err:=links.NativeSimilarityCandidates(ctx,owner,src,search,binding)
     if err!=nil||more||len(candidates)!=0{t.Fatalf("valid origin only: %+v %v %v",candidates,more,err)}
     if _,_,err=links.NativeSimilarityCandidates(ctx,"oidc:"+strings.Repeat("b",64),src,search,binding);!errors.Is(err,jobs.ErrNotFound){t.Fatalf("foreign origin: %v",err)}
-    if _,err=f.pool.Exec(ctx,"UPDATE artifacts SET lifecycle='invalidated' WHERE id=$1",artifacts[0].ID);err!=nil{t.Fatal(err)}
+    if _,err=f.pool.Exec(ctx,"UPDATE artifacts SET lifecycle='invalidated' WHERE id=$1",artifactID);err!=nil{t.Fatal(err)}
     if _,err=vs.CheckNativeIndex(ctx,job,sv.VectorID,sv.SpaceID);!errors.Is(err,jobs.ErrInputInvalidated){t.Fatalf("invalidated artifact: %v",err)}
     if _,_,err=links.NativeSimilarityCandidates(ctx,owner,src,search,binding);!errors.Is(err,federation.ErrNativeVectorMissing){t.Fatalf("invalidated image searchable: %v",err)}
     for _,table:=range []string{"asset_storage","booru_upload_operations"}{if f.count(t,"SELECT count(*) FROM "+table+" WHERE asset_id=$1",link.AssetID)!=0{t.Fatal("legacy storage fabricated")}}

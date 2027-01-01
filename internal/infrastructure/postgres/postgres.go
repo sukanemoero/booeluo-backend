@@ -339,6 +339,7 @@ var foreignKeyErrors = map[string]error{
 	"booru_upload_operations_booru_instance_id_fkey":       jobs.ErrNotFound,
 	"asset_storage_asset_id_asset_revision_fkey":           jobs.ErrNotFound,
 	"asset_storage_booru_instance_id_fkey":                 jobs.ErrNotFound,
+	"duplicate_group_resolutions_instance_fkey":            jobs.ErrNotFound,
 	"asset_storage_booru_post_id_fkey":                     jobs.ErrNotFound,
 	"asset_storage_job_id_fkey":                            jobs.ErrNotFound,
 	"asset_storage_step_id_fkey":                           jobs.ErrNotFound,
