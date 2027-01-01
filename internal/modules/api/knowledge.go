@@ -18,7 +18,6 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
-	"time"
 
 	"github.com/sukanemoero/booeluo-backend/internal/core/jobs"
 	"github.com/sukanemoero/booeluo-backend/internal/core/knowledge"
@@ -44,8 +43,9 @@ type KnowledgeService interface {
 	Project(ctx context.Context, v knowledge.Viewer, req knowledge.ProjectionRequest) (knowledge.Projection, error)
 	Projection(ctx context.Context, v knowledge.Viewer, id string) (knowledge.Projection, error)
 
-	ReviewItems(ctx context.Context, state string, limit int) ([]knowledge.ReviewItem, error)
-	DecideReview(ctx context.Context, v knowledge.Viewer, id string, approve bool, note string) (knowledge.ReviewItem, *knowledge.EntityChange, error)
+	ReviewItem(ctx context.Context, v knowledge.Viewer, id string) (knowledge.ReviewItem, error)
+	ReviewItems(ctx context.Context, v knowledge.Viewer, q knowledge.ReviewQuery) ([]knowledge.ReviewItem, error)
+	DecideReview(ctx context.Context, v knowledge.Viewer, id string, decision knowledge.ReviewDecision) (knowledge.ReviewItem, *knowledge.EntityChange, error)
 	MergeEntities(ctx context.Context, v knowledge.Viewer, from, into, note string) (knowledge.EntityChange, error)
 	SplitEntity(ctx context.Context, v knowledge.Viewer, nodeID string, req knowledge.SplitRequest) (knowledge.EntityChange, error)
 }
@@ -65,6 +65,7 @@ var knowledgeRouteTable = []routeSpec{
 	{http.MethodPost, "/v1/atlas/projections", authAdmin, false, (*Server).createProjection},
 	{http.MethodGet, "/v1/atlas/projections/{id}", authClient, false, (*Server).getProjection},
 	{http.MethodGet, "/v1/review/items", authAdmin, false, (*Server).listReview},
+	{http.MethodGet, "/v1/review/items/{id}", authAdmin, false, (*Server).getReview},
 	{http.MethodPost, "/v1/review/items/{id}/approve", authAdmin, false, (*Server).approveReview},
 	{http.MethodPost, "/v1/review/items/{id}/reject", authAdmin, false, (*Server).rejectReview},
 	{http.MethodPost, "/v1/review/entities/merge", authAdmin, false, (*Server).mergeEntities},
@@ -128,6 +129,8 @@ func (s *Server) knowledgeError(w http.ResponseWriter, r *http.Request, op strin
 		e = errNotFound
 	case errors.Is(err, jobs.ErrInputInvalidated):
 		e = errInputInvalidated
+	case errors.Is(err, knowledge.ErrReviewEvidenceChanged):
+		e = newError(http.StatusConflict, "evidence_changed", "review evidence has changed; read the item again")
 	case errors.Is(err, jobs.ErrConflict):
 		e = errConflict
 	case errors.Is(err, jobs.ErrInvalidVector):
@@ -864,31 +867,7 @@ func (s *Server) getProjection(w http.ResponseWriter, r *http.Request, p *princi
 	s.writeJSON(w, r, http.StatusOK, viewProjection(proj, p.admin))
 }
 
-// ---- review queue ----
-
-type reviewView struct {
-	ID           string          `json:"id"`
-	Kind         string          `json:"kind"`
-	NodeA        string          `json:"node_a,omitempty"`
-	NodeB        string          `json:"node_b,omitempty"`
-	AssetID      string          `json:"asset_id,omitempty"`
-	Revision     int             `json:"revision,omitempty"`
-	Payload      json.RawMessage `json:"payload"`
-	State        string          `json:"state"`
-	DecidedBy    string          `json:"decided_by,omitempty"`
-	DecidedAt    *string         `json:"decided_at,omitempty"`
-	DecisionNote string          `json:"decision_note,omitempty"`
-	CreatedAt    string          `json:"created_at"`
-}
-
-func viewReview(it knowledge.ReviewItem) reviewView {
-	var at *time.Time
-	if it.DecidedAt != nil {
-		at = it.DecidedAt
-	}
-	return reviewView{it.ID, it.Kind, it.NodeA, it.NodeB, it.AssetID, it.Revision, json.RawMessage(it.Payload), it.State,
-		it.DecidedBy, optTimestamp(at), it.DecisionNote, timestamp(it.CreatedAt)}
-}
+// ---- entity changes ----
 
 type aliasView struct {
 	Namespace string `json:"namespace"`
@@ -913,71 +892,8 @@ func viewChange(c knowledge.EntityChange) entityChangeView {
 	return v
 }
 
-func (s *Server) listReview(w http.ResponseWriter, r *http.Request, p *principal) {
-	if !s.knowledgeOn(w, r) {
-		return
-	}
-	q, e := parseQuery(r)
-	if e == nil {
-		e = onlyParams(q, "state", "limit")
-	}
-	limit := knowledge.MaxReviewPage
-	if e == nil && q.Get("limit") != "" {
-		n, err := strconv.Atoi(q.Get("limit"))
-		if err != nil || n < 1 || n > knowledge.MaxReviewPage {
-			e = badRequest("invalid_parameter", "limit is out of range")
-		}
-		limit = n
-	}
-	if e != nil {
-		s.writeError(w, r, e)
-		return
-	}
-	items, err := s.st.Knowledge.ReviewItems(r.Context(), q.Get("state"), limit)
-	if err != nil {
-		s.knowledgeError(w, r, "list review", err)
-		return
-	}
-	out := make([]reviewView, len(items))
-	for i, it := range items {
-		out[i] = viewReview(it)
-	}
-	s.writeJSON(w, r, http.StatusOK, map[string]any{"items": out})
-}
-
 type noteBody struct {
 	Note string `json:"note,omitempty"`
-}
-
-func (s *Server) decideReview(w http.ResponseWriter, r *http.Request, p *principal, approve bool) {
-	if !s.knowledgeOn(w, r) {
-		return
-	}
-	var b noteBody
-	if r.ContentLength != 0 {
-		if e := s.decodeJSON(w, r, &b); e != nil {
-			s.writeError(w, r, e)
-			return
-		}
-	}
-	it, change, err := s.st.Knowledge.DecideReview(r.Context(), viewer(p), pathID(r), approve, b.Note)
-	if err != nil {
-		s.knowledgeError(w, r, "decide review", err)
-		return
-	}
-	out := map[string]any{"item": viewReview(it)}
-	if change != nil {
-		out["entity_change"] = viewChange(*change)
-	}
-	s.writeJSON(w, r, http.StatusOK, out)
-}
-
-func (s *Server) approveReview(w http.ResponseWriter, r *http.Request, p *principal) {
-	s.decideReview(w, r, p, true)
-}
-
-func (s *Server) rejectReview(w http.ResponseWriter, r *http.Request, p *principal) {
-	s.decideReview(w, r, p, false)
 }
 
 type mergeBody struct {

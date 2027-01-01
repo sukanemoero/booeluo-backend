@@ -107,15 +107,31 @@ func (f *fakeKnowledge) Projection(_ context.Context, v knowledge.Viewer, _ stri
 	return f.proj, f.err
 }
 
-func (f *fakeKnowledge) ReviewItems(context.Context, string, int) ([]knowledge.ReviewItem, error) {
-	return []knowledge.ReviewItem{{ID: candA, Kind: "entity_merge", Payload: []byte(`{}`), State: "open"}}, f.err
+func (f *fakeKnowledge) ReviewItem(_ context.Context, _ knowledge.Viewer, id string) (knowledge.ReviewItem, error) {
+	if id != candA {
+		return knowledge.ReviewItem{}, jobs.ErrNotFound
+	}
+	return knowledge.ReviewItem{ID: id, Kind: "entity_merge", Payload: []byte(`{}`), State: "open", EvidenceVersion: "e1"}, f.err
 }
 
-func (f *fakeKnowledge) DecideReview(_ context.Context, v knowledge.Viewer, id string, approve bool, _ string) (knowledge.ReviewItem, *knowledge.EntityChange, error) {
+func (f *fakeKnowledge) ReviewItems(ctx context.Context, v knowledge.Viewer, _ knowledge.ReviewQuery) ([]knowledge.ReviewItem, error) {
+	it, err := f.ReviewItem(ctx, v, candA)
+	return []knowledge.ReviewItem{it}, err
+}
+
+func (f *fakeKnowledge) DecideReview(_ context.Context, v knowledge.Viewer, id string, d knowledge.ReviewDecision) (knowledge.ReviewItem, *knowledge.EntityChange, error) {
 	f.viewer = v
-	f.decisions = append(f.decisions, approve)
+	f.decisions = append(f.decisions, d.Approve)
+	if d.ExpectedEvidenceVersion != "" && d.ExpectedEvidenceVersion != "e1" {
+		return knowledge.ReviewItem{}, nil, knowledge.ErrReviewEvidenceChanged
+	}
 	now := time.Now()
-	return knowledge.ReviewItem{ID: id, Kind: "entity_merge", Payload: []byte(`{}`), State: "approved", DecidedBy: v.Principal, DecidedAt: &now},
+	state := "rejected"
+	if d.Approve {
+		state = "approved"
+	}
+	return knowledge.ReviewItem{ID: id, Kind: "entity_merge", Payload: []byte(`{}`), State: state, DecidedBy: v.Principal, DecidedAt: &now,
+			EvidenceVersion: "e1"},
 		&knowledge.EntityChange{Action: "merge"}, f.err
 }
 
@@ -169,6 +185,7 @@ func TestKnowledgeAuthorization(t *testing.T) {
 		{"POST", "/v1/graph/similarity/rebuild", `{"space_id":"s","k":3}`},
 		{"POST", "/v1/atlas/projections", `{"space_id":"s"}`},
 		{"GET", "/v1/review/items", ""},
+		{"GET", "/v1/review/items/" + candA, ""},
 		{"POST", "/v1/review/items/" + candA + "/approve", ""},
 		{"POST", "/v1/review/items/" + candA + "/reject", ""},
 		{"POST", "/v1/review/entities/merge", `{"from":"` + candA + `","into":"` + candB + `"}`},

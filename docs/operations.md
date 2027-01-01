@@ -518,6 +518,51 @@ Keep local changes out of the committed files: copy [.env.example](../.env.examp
 
 ## Database migrations
 
+### Review and personal library upgrade (0056–0057)
+
+Drain writers and take a consistent backup before applying the migrations
+below. Allow time for the review and storage indexes. Use `-verify` before
+starting the matching roles. `0056` sets existing review evidence to version
+one, retains decisions and prevents unversioned evidence changes. `0057`
+starts with no personal duplicate resolutions. Neither migration copies Core
+media or initiates jobs. Older binaries reject a newer schema. To roll back,
+stop writers and restore the matching pre-upgrade backup and binaries together
+in isolation. Reconcile any later review actions and personal decisions before
+resuming; prefer a forward migration to preserve those writes.
+
+Check `GET /v1/capabilities` for each `ux_features` key. Database-backed
+features are off if readiness fails. Published API images embed the exact
+checkout commit at build time. Unstamped binaries report a null commit.
+A branch name cannot establish the running release. Continue to
+check the caller's access on each request, including when resuming a cursor.
+
+* Review is admin-only. Old clients may omit `expected_evidence_version`;
+  new clients send the exact value read. A decision acknowledges evidence for
+  the deciding administrator only. After a lost response, look up the item
+  by ID. Never infer a decision from a missing row or resend automatically.
+* Job attention counts visible current asset revisions before pagination.
+  Unknown outcomes require reconciliation. In integrated mode, forward a
+  same-subject Core token with `core.library.read` in `X-Core-Delegation-Token`
+  as well as the Backend bearer. Only live, matching sources count.
+* Duplicate groups use stored byte identity for exact matches. Visual
+  candidates do not establish identity. Decisions are scoped to the caller,
+  view and version. A new version may reappear. No media is removed.
+  In integrated mode both endpoints require the same delegation header as
+  job attention. Use `backend.jobs.read` or `backend.jobs.write` for lists
+  and `backend.jobs.write` for decisions. Only owner-linked, live native
+  sources qualify. Exact groups need no Profile. For visual candidates also
+  request `core.registry.use`; compare only existing whole-image vectors of
+  a currently authorized Profile in the same cosine space (distance ≤ 0.10).
+  No inference is dispatched. With visual comparisons requested and vectors
+  present, more than 16 distinct Profile pins or 1,024 visible inputs returns
+  `503 duplicate_scan_limit` instead of a partial page.
+* Character pages require confirmed entities and visible graph evidence.
+  Standalone mode requires the configured Booru and graph service.
+  Integrated mode keeps `characters_v1` off: native media have no confirmed
+  entity links in that graph. Do not infer identities from similarity.
+
+### Applying and verifying migrations
+
 The schema is defined by versioned SQL files embedded in the binaries (`internal/infrastructure/postgres/migrations/NNNN_name.sql`). Migrations run only through the one-shot `migrate` command, never during application startup:
 
 ```bash

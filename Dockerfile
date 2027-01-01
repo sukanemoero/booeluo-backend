@@ -26,10 +26,12 @@ COPY go.mod go.sum ./
 RUN --mount=type=cache,target=/go/pkg/mod go mod download && go mod verify
 COPY . .
 RUN test -f "cmd/${SERVICE}/main.go" || { echo "cmd/${SERVICE} is not implemented yet" >&2; exit 1; }
+ARG BOOELUO_BUILD_COMMIT=""
 RUN --mount=type=cache,target=/go/pkg/mod \
     --mount=type=cache,target=/root/.cache/go-build \
     export CGO_ENABLED=0 GOOS=linux && \
-    go build -trimpath -buildvcs=false -ldflags="-s -w" \
+    case "$BOOELUO_BUILD_COMMIT" in *[!0-9a-f]*) exit 1 ;; esac && \
+    go build -trimpath -buildvcs=false -ldflags="-s -w -X github.com/sukanemoero/booeluo-backend/internal/modules/api.buildCommit=$BOOELUO_BUILD_COMMIT" \
       -o /out/app "./cmd/${SERVICE}" && \
     sh scripts/collect-licenses.sh "./cmd/${SERVICE}" /out/licenses
 # Mount point of the staging volume, owned by the runtime user: a new named

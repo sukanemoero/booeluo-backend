@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 
@@ -148,8 +149,8 @@ func (s *SemanticStore) ResolveEntity(ctx context.Context, ref knowledge.EntityR
 	return node, ambiguous, mapErr(err)
 }
 
-// ProposeReview inserts a review item unless one with the same subject
-// exists in any state (a rejected proposal is not raised again).
+// ProposeReview creates a candidate or refreshes the evidence of an open
+// candidate with the same subject. A decided proposal is never raised again.
 func (s *SemanticStore) ProposeReview(ctx context.Context, it knowledge.NewReviewItem) (string, bool, error) {
 	var asset *string
 	var rev *int
@@ -157,44 +158,77 @@ func (s *SemanticStore) ProposeReview(ctx context.Context, it knowledge.NewRevie
 		asset, rev = &it.AssetID, &it.Revision
 	}
 	var id string
+	var version int64
 	err := s.pool.QueryRow(ctx, `
 		INSERT INTO review_items (kind, subject_key, node_a, node_b, asset_id, asset_revision, payload)
 		VALUES ($1, $2, NULLIF($3, '')::uuid, NULLIF($4, '')::uuid, $5, $6, $7)
-		ON CONFLICT (kind, subject_key) DO NOTHING RETURNING id::text`,
-		it.Kind, it.SubjectKey[:], it.NodeA, it.NodeB, asset, rev, it.Payload).Scan(&id)
+		ON CONFLICT (kind, subject_key) DO UPDATE
+		SET node_a = EXCLUDED.node_a, node_b = EXCLUDED.node_b, asset_id = EXCLUDED.asset_id,
+		    asset_revision = EXCLUDED.asset_revision, payload = EXCLUDED.payload,
+		    evidence_version = review_items.evidence_version + 1
+		WHERE review_items.state = 'open' AND
+		    (review_items.node_a, review_items.node_b, review_items.asset_id, review_items.asset_revision, review_items.payload)
+		    IS DISTINCT FROM
+		    (EXCLUDED.node_a, EXCLUDED.node_b, EXCLUDED.asset_id, EXCLUDED.asset_revision, EXCLUDED.payload)
+		RETURNING id::text, evidence_version`,
+		it.Kind, it.SubjectKey[:], it.NodeA, it.NodeB, asset, rev, it.Payload).Scan(&id, &version)
 	if errors.Is(err, pgx.ErrNoRows) {
 		err = s.pool.QueryRow(ctx, `SELECT id::text FROM review_items WHERE kind = $1 AND subject_key = $2`, it.Kind, it.SubjectKey[:]).Scan(&id)
 		return id, false, mapErr(err)
 	}
-	return id, err == nil, mapErr(err)
+	return id, err == nil && version == 1, mapErr(err)
 }
 
 const reviewSelect = `
 	SELECT id::text, kind, coalesce(node_a::text, ''), coalesce(node_b::text, ''), coalesce(asset_id::text, ''),
-	       coalesce(asset_revision, 0), payload, state, coalesce(decided_by, ''), decided_at, coalesce(decision_note, ''), created_at
+	       coalesce(asset_revision, 0), payload, state, coalesce(decided_by, ''), decided_at, coalesce(decision_note, ''), created_at,
+	       id::text || ':' || evidence_version::text
 	FROM review_items`
 
 func scanReview(r pgx.Row) (knowledge.ReviewItem, error) {
 	var it knowledge.ReviewItem
 	err := r.Scan(&it.ID, &it.Kind, &it.NodeA, &it.NodeB, &it.AssetID, &it.Revision, &it.Payload, &it.State, &it.DecidedBy,
-		&it.DecidedAt, &it.DecisionNote, &it.CreatedAt)
+		&it.DecidedAt, &it.DecisionNote, &it.CreatedAt, &it.EvidenceVersion)
 	return it, err
 }
 
-// ReviewItems lists review items in a state, oldest first.
-func (s *SemanticStore) ReviewItems(ctx context.Context, state string, limit int) ([]knowledge.ReviewItem, error) {
-	rows, err := s.pool.Query(ctx, reviewSelect+` WHERE state = $1 ORDER BY created_at, id LIMIT $2`, state, limit)
-	if err != nil {
-		return nil, err
+// ReviewItem reads the current durable status by ID independently of the list.
+func (s *SemanticStore) ReviewItem(ctx context.Context, id string) (knowledge.ReviewItem, error) {
+	it, err := scanReview(s.pool.QueryRow(ctx, reviewSelect+` WHERE id = $1`, id))
+	return it, mapErr(wrapNotFound(err, "review item"))
+}
+
+// ReviewItems filters before applying the sort key and bounded page size.
+func (s *SemanticStore) ReviewItems(ctx context.Context, principal string, q knowledge.ReviewQuery) ([]knowledge.ReviewItem, error) {
+	var at *time.Time
+	var id *string
+	if q.After != nil {
+		at, id = &q.After.CreatedAt, &q.After.ID
 	}
-	return pgx.CollectRows(rows, func(r pgx.CollectableRow) (knowledge.ReviewItem, error) { return scanReview(r) })
+	op, order := ">", "ASC"
+	if q.Newest {
+		op, order = "<", "DESC"
+	}
+	rows, err := s.pool.Query(ctx, reviewSelect+`
+		WHERE state = $1
+		  AND ($2 = '' OR kind = $2)
+		  AND ($3::boolean IS NULL OR (decided_by IS DISTINCT FROM $4) = $3)
+		  AND ($5::timestamptz IS NULL OR (created_at, id) `+op+` ($5, $6::uuid))
+		ORDER BY created_at `+order+`, id `+order+` LIMIT $7`, q.State, q.Kind, q.Unread, principal, at, id, q.Limit+1)
+	if err != nil {
+		return nil, mapErr(err)
+	}
+	items, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (knowledge.ReviewItem, error) { return scanReview(r) })
+	return items, mapErr(err)
 }
 
 // DecideReview approves or rejects an open review item. Approving an
 // entity_merge merges node_b into node_a in the same transaction.
-func (s *SemanticStore) DecideReview(ctx context.Context, principal, id string, approve bool, note string) (knowledge.ReviewItem, *knowledge.EntityChange, error) {
+func (s *SemanticStore) DecideReview(ctx context.Context, principal, id string, decision knowledge.ReviewDecision) (knowledge.ReviewItem, *knowledge.EntityChange, error) {
 	var it knowledge.ReviewItem
 	var change *knowledge.EntityChange
+	note := decision.Note
+	guarded := decision.ExpectedEvidenceVersion != ""
 	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 		change = nil
 		var err error
@@ -205,8 +239,11 @@ func (s *SemanticStore) DecideReview(ctx context.Context, principal, id string, 
 		if it.State != "open" {
 			return fmt.Errorf("%w: review item is already %s", jobs.ErrConflict, it.State)
 		}
+		if guarded && it.EvidenceVersion != decision.ExpectedEvidenceVersion {
+			return knowledge.ErrReviewEvidenceChanged
+		}
 		state := "rejected"
-		if approve {
+		if decision.Approve {
 			state = "approved"
 		}
 		if _, err := tx.Exec(ctx, `UPDATE review_items SET state = $2, decided_by = $3, decided_at = now(),
@@ -214,8 +251,8 @@ func (s *SemanticStore) DecideReview(ctx context.Context, principal, id string, 
 			return err
 		}
 		if it.Kind == "entity_merge" {
-			if approve {
-				c, err := mergeLocked(ctx, tx, principal, it.NodeB, it.NodeA, id, note)
+			if decision.Approve {
+				c, err := mergeLocked(ctx, tx, principal, it.NodeB, it.NodeA, id, note, guarded)
 				if err != nil {
 					return err
 				}
@@ -239,20 +276,23 @@ func (s *SemanticStore) MergeEntities(ctx context.Context, principal, from, into
 	var c knowledge.EntityChange
 	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 		var err error
-		c, err = mergeLocked(ctx, tx, principal, from, into, reviewItemID, note)
+		c, err = mergeLocked(ctx, tx, principal, from, into, reviewItemID, note, false)
 		return err
 	})
 	return c, mapErr(err)
 }
 
-func mergeLocked(ctx context.Context, tx pgx.Tx, principal, from, into, reviewItemID, note string) (knowledge.EntityChange, error) {
-	from, _, err := resolveMerged(ctx, tx, from)
-	if err != nil {
-		return knowledge.EntityChange{}, err
-	}
-	into, _, err = resolveMerged(ctx, tx, into)
-	if err != nil {
-		return knowledge.EntityChange{}, err
+func mergeLocked(ctx context.Context, tx pgx.Tx, principal, from, into, reviewItemID, note string, exact bool) (knowledge.EntityChange, error) {
+	if !exact {
+		var err error
+		from, _, err = resolveMerged(ctx, tx, from)
+		if err != nil {
+			return knowledge.EntityChange{}, err
+		}
+		into, _, err = resolveMerged(ctx, tx, into)
+		if err != nil {
+			return knowledge.EntityChange{}, err
+		}
 	}
 	if from == into {
 		return knowledge.EntityChange{}, fmt.Errorf("%w: the entities are already merged", jobs.ErrConflict)
@@ -276,6 +316,9 @@ func mergeLocked(ctx context.Context, tx pgx.Tx, principal, from, into, reviewIt
 	}
 	for _, x := range ns {
 		if x.status == "rejected" || x.status == "merged" {
+			if exact {
+				return knowledge.EntityChange{}, knowledge.ErrReviewEvidenceChanged
+			}
 			return knowledge.EntityChange{}, fmt.Errorf("%w: entity is %s", jobs.ErrConflict, x.status)
 		}
 	}

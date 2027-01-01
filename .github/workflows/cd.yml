@@ -64,7 +64,7 @@ jobs:
           : > "$RUNNER_TEMP/publish-images"
           for role in api coordinator outbox migrate worker-ingestion worker-metadata worker-attributes worker-embedding worker-vision; do
             image="ghcr.io/sukanemoero/booeluo-backend/processing-$role"
-            podman build --format oci --layers "${labels[@]}" --target runtime --build-arg "SERVICE=$role" -t "$image:$tag" .
+            podman build --format oci --layers "${labels[@]}" --target runtime --build-arg "BOOELUO_BUILD_COMMIT=$GITHUB_SHA" --build-arg "SERVICE=$role" -t "$image:$tag" .
             echo "$image" >> "$RUNNER_TEMP/publish-images"
           done
       - name: Push images and record digests
