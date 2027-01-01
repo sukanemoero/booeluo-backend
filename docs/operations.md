@@ -531,7 +531,9 @@ in isolation. Reconcile any later review actions and personal decisions before
 resuming; prefer a forward migration to preserve those writes.
 
 Check `GET /v1/capabilities` for each `ux_features` key. Database-backed
-features are off if readiness fails. Build metadata may be null. Continue to
+features are off if readiness fails. Published API images embed the exact
+checkout commit at build time. Unstamped binaries report a null commit.
+A branch name cannot establish the running release. Continue to
 check the caller's access on each request, including when resuming a cursor.
 
 * Review is admin-only. Old clients may omit `expected_evidence_version`;

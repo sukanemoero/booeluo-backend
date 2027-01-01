@@ -163,9 +163,9 @@ type Stores struct {
 	// Catalog serves GET /v1/search/spaces (S7b; needs Knowledge too).
 	Catalog SearchCatalogStore
 	// AIDrafts is optional, admin-only offline draft management.
-	AIDrafts airegistry.DraftStore
-	AICredentials airegistry.CredentialManager
-	AITests airegistry.TestStore
+	AIDrafts         airegistry.DraftStore
+	AICredentials    airegistry.CredentialManager
+	AITests          airegistry.TestStore
 	AIConfigurations airegistry.ConfigurationManager
 	// CoreSnapshots serves GET /v1/jobs/{id}/execution-snapshot (R3).
 	CoreSnapshots federation.SnapshotStore
@@ -175,16 +175,16 @@ type Stores struct {
 	ExecutionCoordinator ExecutionCoordinator
 	// CoreProfileCompiler is offline; CoreProfileAuthorize is the live
 	// authority check. Both must be configured to admit profile apply.
-	CoreProfileCompiler func(federation.StoredSnapshot,string)(jobs.Plan,[]federation.MaterializedBinding,error)
-	CoreProfileAuthorize func(context.Context,federation.StoredSnapshot)error
-	CoreRuntimeStatus func(context.Context,string,int64,int64,secrets.Secret,bool)(federation.RuntimeStatus,error)
-	NativeSimilarity func(context.Context,string,int64,federation.NativeSimilarityRequest,secrets.Secret)(federation.NativeSimilarityResult,error)
-	CoreSearch func(context.Context,string,federation.CoreSearchRequest,secrets.Secret)(federation.CoreSearchResult,error)
-	NativeGraph func(context.Context,string,federation.NativeGraphRequest,secrets.Secret)(federation.NativeGraphResult,error)
-	BudgetAdmin BudgetAdminService
-	NativeMediaForAsset func(context.Context,jobs.ReprocessRequest)(*federation.NativeMediaSource,error)
-	NativeMediaBinder func(context.Context,federation.StoredSnapshot,federation.NativeMediaSource,secrets.Secret)error
-	NativeMediaAvailable func(context.Context)bool
+	CoreProfileCompiler  func(federation.StoredSnapshot, string) (jobs.Plan, []federation.MaterializedBinding, error)
+	CoreProfileAuthorize func(context.Context, federation.StoredSnapshot) error
+	CoreRuntimeStatus    func(context.Context, string, int64, int64, secrets.Secret, bool) (federation.RuntimeStatus, error)
+	NativeSimilarity     func(context.Context, string, int64, federation.NativeSimilarityRequest, secrets.Secret) (federation.NativeSimilarityResult, error)
+	CoreSearch           func(context.Context, string, federation.CoreSearchRequest, secrets.Secret) (federation.CoreSearchResult, error)
+	NativeGraph          func(context.Context, string, federation.NativeGraphRequest, secrets.Secret) (federation.NativeGraphResult, error)
+	BudgetAdmin          BudgetAdminService
+	NativeMediaForAsset  func(context.Context, jobs.ReprocessRequest) (*federation.NativeMediaSource, error)
+	NativeMediaBinder    func(context.Context, federation.StoredSnapshot, federation.NativeMediaSource, secrets.Secret) error
+	NativeMediaAvailable func(context.Context) bool
 	// CoreMedia forwards Core v1.2 media ingestion / original read / additive
 	// tag writeback when Core v1.2 federation mode is enabled.
 	CoreMedia CoreMediaClient
@@ -255,15 +255,15 @@ type Options struct {
 	RateLimitRPM int
 	// AuthMode selects standalone static tokens vs integrated Security OIDC.
 	// In integrated mode static bearer principals and legacy sessions are forbidden.
-	AuthMode          federation.AuthMode
-	TokenVerifier     federation.TokenVerifier
-	CoreTokenVerifier federation.TokenVerifier
+	AuthMode               federation.AuthMode
+	TokenVerifier          federation.TokenVerifier
+	CoreTokenVerifier      federation.TokenVerifier
 	CoreProfileRequiredACR string
-	AdminScopes       []string
-	PeerReadiness PeerReadinessProbes
-	Principals    []PrincipalConfig
-	MaxBodyBytes   int64
-	RequestTimeout time.Duration
+	AdminScopes            []string
+	PeerReadiness          PeerReadinessProbes
+	Principals             []PrincipalConfig
+	MaxBodyBytes           int64
+	RequestTimeout         time.Duration
 	// WriteTimeout bounds each write of an event stream (the server-wide
 	// write timeout is lifted for streams).
 	WriteTimeout    time.Duration
@@ -308,7 +308,7 @@ type Options struct {
 	// their persisted plan document.
 	SemanticBindings jobs.SemanticBindings
 	// ManagedPlan replaces static binding resolution for new admissions only.
-	ManagedPlan func(context.Context,string,string,string)(jobs.Plan,error)
+	ManagedPlan func(context.Context, string, string, string) (jobs.Plan, error)
 	// PlanAvailable reports whether new jobs of a plan version may be
 	// admitted now, with an operator-facing reason when not (for example
 	// "AI is disabled on this server"). The reason is returned to the

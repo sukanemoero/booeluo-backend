@@ -145,6 +145,18 @@ func TestIntegratedAuthRejectsStaticFallbackAndCoreToken(t *testing.T) {
 	}
 }
 
+func TestPublicBuildCommit(t *testing.T) {
+	for _, v := range []string{"dev", "", strings.Repeat("A", 64), strings.Repeat("a", 65)} {
+		if publicBuildCommit(v) != nil {
+			t.Fatal("accepted malformed build identity")
+		}
+	}
+	v := strings.Repeat("abc1", 16)
+	if got := publicBuildCommit(v); got == nil || *got != v {
+		t.Fatal("missing build identity")
+	}
+}
+
 func TestBuildInfoDoesNotInventDeploymentMetadata(t *testing.T) {
 	h := newHarness(t, nil)
 	if rec := h.do("GET", "/v1/build-info", "", "", nil); rec.Code != http.StatusUnauthorized {

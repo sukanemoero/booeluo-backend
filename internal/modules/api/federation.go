@@ -54,12 +54,20 @@ type capabilitiesResponse struct {
 	PendingContracts []string          `json:"pending_contracts"`
 }
 
-// The runtime has no attested release manifest. A module's Go version, a
-// checkout branch or a process start time is not a deployment version.
+// The release build supplies only its exact revision. Local builds stay unknown.
+var buildCommit string
+
+func publicBuildCommit(value string) *string {
+	if len(value) != 64 || strings.Trim(value, "0123456789abcdef") != "" {
+		return nil
+	}
+	return &value
+}
+
 func (s *Server) buildInfo(w http.ResponseWriter, r *http.Request, _ *principal) {
 	w.Header().Set("Cache-Control", "no-store")
 	s.writeJSON(w, r, http.StatusOK, map[string]any{
-		"component": "backend", "version": nil, "commit": nil, "channel": nil, "built_at": nil,
+		"component": "backend", "version": nil, "commit": publicBuildCommit(buildCommit), "channel": nil, "built_at": nil,
 	})
 }
 
@@ -107,14 +115,14 @@ func (s *Server) capabilities(w http.ResponseWriter, r *http.Request, _ *princip
 			"characters_v1":       mediaReady && s.charactersEnabled(),
 		},
 		Capabilities: map[string]bool{
-			"jobs":                      true,
-			"uploads":                   s.opts.Uploads.Enabled,
-			"ai_runtime":                s.opts.ProvidersEnabled,
-			"vector_search":             s.st.Knowledge != nil && s.st.Booru != nil,
-			"knowledge_graph":           s.st.Knowledge != nil && s.st.Booru != nil,
-			"native_search":             s.st.CoreSearch != nil || s.st.NativeSimilarity != nil,
-			"native_graph":              s.st.NativeGraph != nil || s.st.NativeSimilarity != nil,
-			"operator_budgets":          s.st.BudgetAdmin != nil,
+			"jobs":                       true,
+			"uploads":                    s.opts.Uploads.Enabled,
+			"ai_runtime":                 s.opts.ProvidersEnabled,
+			"vector_search":              s.st.Knowledge != nil && s.st.Booru != nil,
+			"knowledge_graph":            s.st.Knowledge != nil && s.st.Booru != nil,
+			"native_search":              s.st.CoreSearch != nil || s.st.NativeSimilarity != nil,
+			"native_graph":               s.st.NativeGraph != nil || s.st.NativeSimilarity != nil,
+			"operator_budgets":           s.st.BudgetAdmin != nil,
 			"core_execution_snapshots":   s.st.CoreSnapshots != nil,
 			"core_execution_coordinator": s.st.ExecutionCoordinator != nil,
 			"security_oidc":              s.opts.TokenVerifier != nil,
